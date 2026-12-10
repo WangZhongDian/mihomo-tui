@@ -10,18 +10,41 @@ import (
 
 // proxyViewState 保存代理页的视图状态。
 //
-// 关键不变式（这是「翻页后被弹回第一页」的修复核心）：
+// 关键不变式（这是「滚动后被弹回顶部」的修复核心）：
 //   - 数据同步只更新 Nodes 的内容（延迟、类型），不改变节点顺序；
-//   - 数据同步不修改 groupName / nodeName / page；
-//   - 只有「测试延迟」会重排节点，并让页码与光标跟随原来选中的节点。
+//   - 数据同步不修改 groupName / nodeName / scrollTop；
+//   - 只有「测试延迟」会重排节点，并让滚动位置跟随原来选中的节点。
 //
 // 组和节点都用名字而不是下标来记录，避免列表顺序变化后下标指向了别的对象。
+// 滚动位置用"第几行"而不是"第几页"：列表是连续滚动的，
+// 不存在页码这个概念，否则滚动到半页时无法表达。
+//
+// 焦点与选中是两个独立概念，必须分开存：
+//   - cursorName：键盘/滚轮移动的焦点所在节点，只影响 HUD 与鼠标悬停高亮；
+//   - 选中节点：group.Now，即 mihomo 实际生效的节点，只由 Enter/点击改变。
+//
+// 合并成一个字段会导致"浏览到哪"和"用哪个"无法区分——
+// 用户滚下去看别的节点时，当前节点的高亮就消失了。
 type proxyViewState struct {
 	groups    []mihomotui.ProxyGroup
 	groupName string // 当前策略组名
-	nodeName  string // 当前光标所在节点名
-	page      int    // 当前页码（0 起）
+	cursorName string // 焦点（光标）所在节点名
+	hoverName  string // 鼠标悬停的节点名，仅用于高亮预览
+	scrollTop int    // 可视区域顶部所在的行号（0 起）
 	lastSig   string // 上次渲染签名，用于脏检查
+
+	// nodeRects 记录上一次渲染时各卡片的屏幕矩形，供鼠标悬停反查节点。
+	// 卡片每次重绘都重建，坐标随之刷新，所以只在渲染路径里写入。
+	nodeRects []proxyCardRect
+}
+
+// selectedName 返回当前组实际生效的节点名（mihomo 的 now）。
+// 它才是"选中"：由 Enter 或鼠标点击改变，浏览不会影响它。
+func (s *proxyViewState) selectedName() string {
+	if group := s.currentGroup(); group != nil {
+		return group.Now
+	}
+	return ""
 }
 
 // indexOfGroup 按名称查找策略组下标，不存在返回 -1。
@@ -55,53 +78,94 @@ func (s *proxyViewState) currentGroup() *mihomotui.ProxyGroup {
 	return &s.groups[0]
 }
 
-// normalizeGroup 让 groupName/nodeName/page 指向真实存在的对象。
-// 组被删除时回退到第一个组并清空光标；仅在这种情况下才重置页码。
+// normalizeGroup 让 groupName/cursorName/scrollTop 指向真实存在的对象。
+// 组被删除时回退到第一个组并清空光标；仅在这种情况下才重置滚动位置。
 func (s *proxyViewState) normalizeGroup() {
 	if len(s.groups) == 0 {
 		s.groupName = ""
-		s.nodeName = ""
-		s.page = 0
+		s.cursorName = ""
+		s.hoverName = ""
+		s.scrollTop = 0
 		return
 	}
 	if indexOfGroup(s.groups, s.groupName) < 0 {
 		s.groupName = s.groups[0].Name
-		s.nodeName = ""
-		s.page = 0
+		s.cursorName = ""
+		s.hoverName = ""
+		s.scrollTop = 0
 	}
 	group := s.currentGroup()
 	if group == nil {
 		return
 	}
-	// 光标节点消失时退回该组第一个节点，但不影响页码之外的状态。
-	if indexOfNode(group.Nodes, s.nodeName) < 0 {
+	// 悬停节点消失时直接清空：它只是临时预览，不值得回退到别的节点。
+	if s.hoverName != "" && indexOfNode(group.Nodes, s.hoverName) < 0 {
+		s.hoverName = ""
+	}
+	// 光标节点消失时退回该组第一个节点，但不影响滚动位置之外的状态。
+	//
+	// 注意不要在这里把光标拉回"已选中"的节点：光标是独立概念，
+	// 服务端刷新时保持用户当前浏览的位置才是正确的。
+	if indexOfNode(group.Nodes, s.cursorName) < 0 {
 		if len(group.Nodes) > 0 {
-			s.nodeName = group.Nodes[0].Name
+			s.cursorName = group.Nodes[0].Name
 		} else {
-			s.nodeName = ""
+			s.cursorName = ""
 		}
 	}
 }
 
-// totalPages 返回当前组的总页数（至少 1）。
-func (s *proxyViewState) totalPages(perPage int) int {
+// totalRows 返回当前组的总行数（节点数除以每行卡片数，向上取整）。
+func (s *proxyViewState) totalRows(cardsPerRow int) int {
 	group := s.currentGroup()
-	if group == nil || perPage <= 0 || len(group.Nodes) == 0 {
-		return 1
+	if group == nil || cardsPerRow <= 0 || len(group.Nodes) == 0 {
+		return 0
 	}
-	return (len(group.Nodes) + perPage - 1) / perPage
+	return (len(group.Nodes) + cardsPerRow - 1) / cardsPerRow
 }
 
-// clampPage 仅在页码越界（节点变少或终端变矮）时收敛到最后有效页，
-// 不会像原来的实现那样把页码归零。
-func (s *proxyViewState) clampPage(perPage int) {
-	tp := s.totalPages(perPage)
-	if s.page >= tp {
-		s.page = tp - 1
+// clampScroll 让 scrollTop 落在 [0, maxTop] 之间，maxTop 由总行数与
+// 可视行数决定。节点变少或终端变高时收敛到底部，不会把位置归零。
+func (s *proxyViewState) clampScroll(total, visible int) {
+	if visible <= 0 {
+		s.scrollTop = 0
+		return
 	}
-	if s.page < 0 {
-		s.page = 0
+	maxTop := total - visible
+	if maxTop < 0 {
+		maxTop = 0
 	}
+	if s.scrollTop > maxTop {
+		s.scrollTop = maxTop
+	}
+	if s.scrollTop < 0 {
+		s.scrollTop = 0
+	}
+}
+
+// ensureVisible 调整 scrollTop，保证光标所在行落在可视区域内。
+// 光标只移动一行时这是唯一需要变化的滚动量；配合 clampScroll 的
+// 提前收敛，正常滚动永远不会撞到边界后再跳。
+func (s *proxyViewState) ensureVisible(visible, cardsPerRow int) {
+	if visible <= 0 || cardsPerRow <= 0 {
+		return
+	}
+	group := s.currentGroup()
+	if group == nil {
+		return
+	}
+	cur := indexOfNode(group.Nodes, s.cursorName)
+	if cur < 0 {
+		return
+	}
+	row := cur / cardsPerRow
+	if row < s.scrollTop {
+		s.scrollTop = row
+	}
+	if row >= s.scrollTop+visible {
+		s.scrollTop = row - visible + 1
+	}
+	s.clampScroll(s.totalRows(cardsPerRow), visible)
 }
 
 // mergeProxyNodes 保序合并节点列表。
@@ -224,29 +288,118 @@ func (s *proxyViewState) applyDelays(groupName string, delays map[string]int) in
 	return applied
 }
 
-// sortAndFollow 按延迟重排当前组，并把页码跟随到原本选中的节点。
+// sortAndFollow 按延迟重排当前组，并把滚动位置跟随到原本选中的节点。
 // 这是唯一允许改变节点顺序的入口（仅由用户主动测速触发）。
-func (s *proxyViewState) sortAndFollow(perPage int) {
+func (s *proxyViewState) sortAndFollow() {
 	group := s.currentGroup()
 	if group == nil {
 		return
 	}
-	name := s.nodeName
+	name := s.cursorName
 	sortNodes(group.Nodes)
-	if name == "" || perPage <= 0 {
-		s.page = 0
+	if name == "" {
+		s.scrollTop = 0
 		return
 	}
-	if idx := indexOfNode(group.Nodes, name); idx >= 0 {
-		s.page = idx / perPage
+	// 节点换位后光标所在行变了，ensureVisible 会在渲染时把它拉回可视区。
+}
+
+// moveByRows 把光标按行移动（delta=+1 向下、-1 向上）。
+//
+// 键盘上下键、滚轮、翻页键都走这里，保证"光标移动"和"视口跟随"
+// 永远由同一处逻辑决定，不会出现滚了但看不见选中项的情况。
+// 返回是否真的移动了：false 表示已在首行/末行，调用方不必重绘。
+func (s *proxyViewState) moveByRows(delta, visible, cardsPerRow int) bool {
+	group := s.currentGroup()
+	if group == nil || len(group.Nodes) == 0 || cardsPerRow <= 0 {
+		return false
+	}
+	total := len(group.Nodes)
+	cur := indexOfNode(group.Nodes, s.cursorName)
+	if cur < 0 {
+		// 还没有光标（刚切换策略组）：先落到可视区域首行，不额外移动。
+		cur = s.scrollTop * cardsPerRow
+	} else {
+		cur += delta * cardsPerRow
+	}
+	if cur < 0 || cur >= total {
+		return false
+	}
+	s.cursorName = group.Nodes[cur].Name
+	s.ensureVisible(visible, cardsPerRow)
+	return true
+}
+
+// scrollTo 把视口移动到 top 行，并把光标拉到可视区内。
+//
+// 用于拖动滑动条：那是"自由浏览"，视口位置由用户决定，不能被光标绑回。
+// 但光标也不能留在视口外——否则按一下 ↓ 视口会突然跳回去。
+// 这里把光标收到可视区首行（向下浏览时）或末行（向上浏览时）。
+func (s *proxyViewState) scrollTo(top, visible, cardsPerRow int) {
+	if cardsPerRow <= 0 {
+		return
+	}
+	s.scrollTop = top
+	s.clampScroll(s.totalRows(cardsPerRow), visible)
+	s.snapCursorIntoView(visible, cardsPerRow)
+}
+
+// snapCursorIntoView 把光标拉到可视区内，但只在必要时移动。
+// 与 ensureVisible 的区别：后者优先保证"光标可见 → 调整视口"，
+// 这里优先保证"视口不动 → 调整光标"。
+func (s *proxyViewState) snapCursorIntoView(visible, cardsPerRow int) {
+	if visible <= 0 || cardsPerRow <= 0 {
+		return
+	}
+	group := s.currentGroup()
+	if group == nil || len(group.Nodes) == 0 {
+		return
+	}
+	cur := indexOfNode(group.Nodes, s.cursorName)
+	curRow := -1
+	if cur >= 0 {
+		curRow = cur / cardsPerRow
+	}
+	// 光标已在可视区（或尚未设置）就不动它。
+	if curRow >= s.scrollTop && curRow < s.scrollTop+visible {
+		return
+	}
+	targetRow := s.scrollTop
+	if curRow >= 0 && curRow < s.scrollTop {
+		// 光标在视口上方 → 收到可视区首行。
+		targetRow = s.scrollTop
+	} else if curRow >= 0 {
+		// 光标在视口下方 → 收到可视区末行。
+		targetRow = s.scrollTop + visible - 1
+	}
+	idx := targetRow * cardsPerRow
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(group.Nodes) {
+		idx = len(group.Nodes) - 1
+	}
+	s.cursorName = group.Nodes[idx].Name
+}
+
+// applySelection 把当前组"实际生效"的节点名记为 name（本地即时反馈）。
+//
+// 远端成功后会由下一次拉取带回权威值；这里先本地更新是为了让点击/Enter
+// 立即有视觉反馈，不必等网络往返。失败时由调用方决定是否回滚。
+func (s *proxyViewState) applySelection(groupName, name string) {
+	if i := indexOfGroup(s.groups, groupName); i >= 0 {
+		s.groups[i].Now = name
 	}
 }
 
 // signature 汇总所有影响渲染的输入：签名不变说明画面完全一致，
 // 可以跳过整个重绘（既避免闪烁，也保证「内容没变就不打扰用户」）。
-func (s *proxyViewState) signature(nameWidth, perPage int) string {
+func (s *proxyViewState) signature(nameWidth, visible, cardsPerRow int) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "w=%d;p=%d;pp=%d;g=%q;n=%q;", nameWidth, s.page, perPage, s.groupName, s.nodeName)
+	// 参与签名的只有真正影响画面的输入：宽度（决定截断与每行卡片数）、
+	// 可视行数、滚动位置、当前组与光标。滚动位置变化必须触发重绘，
+	// 否则滚轮滚动了但画面不动。
+	fmt.Fprintf(&sb, "w=%d;t=%d;c=%d;g=%q;n=%q;h=%q;", nameWidth, s.scrollTop, cardsPerRow, s.groupName, s.cursorName, s.hoverName)
 	group := s.currentGroup()
 	if group == nil {
 		return sb.String()

@@ -39,6 +39,9 @@ func Run(standalone bool) error {
 		}
 	}
 
+	// 鼠标悬停需要"移动上报"，因此不能关掉 tcell 的 MouseMotionEvents
+	// （关了就没有任何悬停事件）。性能靠下面的节流解决：
+	// 移动事件只更新状态，重绘由 60ms 窗口合并，不再逐事件整屏重画。
 	app := tview.NewApplication().EnableMouse(true).EnablePaste(true)
 	root := tview.NewPages()
 	root.Focus(func(p tview.Primitive) { app.SetFocus(p) })

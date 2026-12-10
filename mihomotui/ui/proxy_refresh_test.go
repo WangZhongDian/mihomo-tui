@@ -78,36 +78,36 @@ func TestProxyRenderSignatureStable(t *testing.T) {
 	state := &proxyViewState{}
 	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G", "A", node("A", 100), node("B", 200))})
 
-	base := state.signature(20, 4)
-	if again := state.signature(20, 4); again != base {
+	base := state.signature(20, 4, 2)
+	if again := state.signature(20, 4, 2); again != base {
 		t.Fatal("相同状态的签名必须一致")
 	}
 
 	// 延迟变化 → 签名变化（需要重绘）。
 	state.setNodeDelay("G", "A", 111)
-	if changed := state.signature(20, 4); changed == base {
+	if changed := state.signature(20, 4, 2); changed == base {
 		t.Fatal("延迟变化后签名应不同")
 	}
 
-	// 页码变化 → 签名变化。
+	// 滚动位置变化 → 签名变化（否则滚轮滚了画面不动）。
 	state = &proxyViewState{}
 	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G", "A", node("A", 100), node("B", 200))})
-	p0 := state.signature(20, 4)
-	state.page = 1
-	if p1 := state.signature(20, 4); p1 == p0 {
-		t.Fatal("页码变化后签名应不同")
+	p0 := state.signature(20, 4, 2)
+	state.scrollTop = 1
+	if p1 := state.signature(20, 4, 2); p1 == p0 {
+		t.Fatal("滚动位置变化后签名应不同")
 	}
 
 	// 宽度变化 → 签名变化（终端缩放需要重排）。
 	state = &proxyViewState{}
 	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G", "A", node("A", 100))})
-	if state.signature(20, 4) == state.signature(30, 4) {
+	if state.signature(20, 4, 2) == state.signature(30, 4, 2) {
 		t.Fatal("宽度变化后签名应不同")
 	}
 }
 
-// 复现原缺陷：用户停在第 3 页、光标在第 7 个节点，
-// 后台同步（服务端重排 + 延迟变化）后页码与光标必须保持不变。
+// 复现原缺陷：用户滚到中途、光标在第 7 个节点，
+// 后台同步（服务端重排 + 延迟变化）后滚动位置与光标必须保持不变。
 func TestApplyServerGroupsKeepsPageAndSelection(t *testing.T) {
 	state := &proxyViewState{}
 	state.applyServerGroups([]mihomotui.ProxyGroup{
@@ -115,8 +115,8 @@ func TestApplyServerGroupsKeepsPageAndSelection(t *testing.T) {
 			node("n1", 100), node("n2", 110), node("n3", 120), node("n4", 130),
 			node("n5", 140), node("n6", 150), node("n7", 160), node("n8", 170)),
 	})
-	state.page = 1 // 第二页（每页 4 个）
-	state.nodeName = "n7"
+	state.scrollTop = 1 // 滚过第一行（每行 2 个）
+	state.cursorName = "n7"
 
 	// 服务端按延迟重排，顺序完全打乱，且延迟有变化。
 	state.applyServerGroups([]mihomotui.ProxyGroup{
@@ -125,11 +125,11 @@ func TestApplyServerGroupsKeepsPageAndSelection(t *testing.T) {
 			node("n4", 98), node("n3", 99), node("n2", 100), node("n1", 101)),
 	})
 
-	if state.page != 1 {
-		t.Fatalf("页码被重置为 %d，应保持 1", state.page)
+	if state.scrollTop != 1 {
+		t.Fatalf("滚动位置被重置为 %d，应保持 1", state.scrollTop)
 	}
-	if state.nodeName != "n7" {
-		t.Fatalf("光标被重置为 %q，应保持 n7", state.nodeName)
+	if state.cursorName != "n7" {
+		t.Fatalf("光标被重置为 %q，应保持 n7", state.cursorName)
 	}
 	// 顺序保持客户端原有顺序（n1..n8）。
 	if names := nodeNames(state.currentGroup().Nodes); names[0] != "n1" || names[7] != "n8" {
@@ -192,23 +192,23 @@ func TestGroupVanishedFallsBackSafely(t *testing.T) {
 		testGroup("G2", "", node("b", 2)),
 	})
 	state.groupName = "G2"
-	state.nodeName = "b"
-	state.page = 1
+	state.cursorName = "b"
+	state.scrollTop = 1
 
 	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G1", "", node("a", 3))})
 
 	if state.groupName != "G1" {
 		t.Fatalf("组消失后应回退到第一个组，实际 %q", state.groupName)
 	}
-	if state.page != 0 {
-		t.Fatalf("组消失后页码应归零，实际 %d", state.page)
+	if state.scrollTop != 0 {
+		t.Fatalf("组消失后滚动位置应归零，实际 %d", state.scrollTop)
 	}
-	if state.nodeName != "a" {
-		t.Fatalf("光标应指向新组第一个节点，实际 %q", state.nodeName)
+	if state.cursorName != "a" {
+		t.Fatalf("光标应指向新组第一个节点，实际 %q", state.cursorName)
 	}
 }
 
-// 测速重排后，光标与页码都要跟随原来选中的节点。
+// 测速重排后，光标与滚动位置都要跟随原来选中的节点。
 func TestSortAndFollowCursor(t *testing.T) {
 	nodes := []mihomotui.ProxyNode{
 		node("n1", 900), node("n2", 800), node("n3", 700), node("n4", 600),
@@ -216,19 +216,21 @@ func TestSortAndFollowCursor(t *testing.T) {
 	}
 	state := &proxyViewState{}
 	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G", "", nodes...)})
-	state.nodeName = "n6" // 原来在第二页（索引 5，每页 4 个）
-	state.page = 1
+	state.cursorName = "n6" // 原来在滚动区域中段（索引 5，每行 2 个）
+	state.scrollTop = 1
 
-	state.sortAndFollow(4)
+	state.sortAndFollow()
 
 	if state.currentGroup().Nodes[0].Name != "n6" {
 		t.Fatalf("最快节点应排到首位，实际 %q", state.currentGroup().Nodes[0].Name)
 	}
-	if state.nodeName != "n6" {
-		t.Fatalf("光标丢失，实际 %q", state.nodeName)
+	if state.cursorName != "n6" {
+		t.Fatalf("光标丢失，实际 %q", state.cursorName)
 	}
-	if state.page != 0 {
-		t.Fatalf("光标所在页应为 0，实际 %d", state.page)
+	// n6 升到第 0 行后，滚动位置由 ensureVisible 拉回顶部。
+	state.ensureVisible(4, 2)
+	if state.scrollTop != 0 {
+		t.Fatalf("光标所在行应为首行，滚动位置应收敛到 0，实际 %d", state.scrollTop)
 	}
 }
 
@@ -243,7 +245,7 @@ func TestNodeDelayAppliedByName(t *testing.T) {
 	if !state.setNodeDelay("G", "B", 50) {
 		t.Fatal("按名称写回失败")
 	}
-	state.sortAndFollow(4)
+	state.sortAndFollow()
 	if names := nodeNames(state.currentGroup().Nodes); strings.Join(names, ",") != "B,A" {
 		t.Fatalf("重排结果异常: %v", names)
 	}
@@ -286,25 +288,26 @@ func TestResolveTestingFallsBackToTimeout(t *testing.T) {
 	}
 }
 
-// 页码只在越界时收敛到最后有效页，不会归零。
-func TestClampPageKeepsValidPage(t *testing.T) {
-	nodes := make([]mihomotui.ProxyNode, 9)
-	for i := range nodes {
-		nodes[i] = node(string(rune('a'+i)), 100)
-	}
-	state := &proxyViewState{}
-	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G", "", nodes...)})
-
-	state.page = 2 // 9 个节点、每页 4 个 → 3 页，页码 2 合法
-	state.clampPage(4)
-	if state.page != 2 {
-		t.Fatalf("合法页码被改动: %d", state.page)
+// 滚动位置只在越界时收敛到合法范围，不会把用户位置归零。
+func TestClampScrollKeepsValidPosition(t *testing.T) {
+	state := scrollTestState(9) // 每行 2 个 → 5 行
+	// 可视 2 行、总 5 行 → maxTop = 3。
+	state.scrollTop = 2
+	state.clampScroll(state.totalRows(2), 2)
+	if state.scrollTop != 2 {
+		t.Fatalf("合法滚动位置被改动: %d", state.scrollTop)
 	}
 
-	state.page = 5 // 越界
-	state.clampPage(4)
-	if state.page != 2 {
-		t.Fatalf("越界页码应收敛到最后一页 2，实际 %d", state.page)
+	state.scrollTop = 9 // 越界
+	state.clampScroll(state.totalRows(2), 2)
+	if state.scrollTop != 3 {
+		t.Fatalf("越界滚动位置应收敛到 3，实际 %d", state.scrollTop)
+	}
+
+	state.scrollTop = -5
+	state.clampScroll(state.totalRows(2), 2)
+	if state.scrollTop != 0 {
+		t.Fatalf("负数滚动位置应收敛到 0，实际 %d", state.scrollTop)
 	}
 }
 
@@ -330,12 +333,10 @@ func TestProxyPageDrawsAndImplementsLifecycle(t *testing.T) {
 	if !strings.Contains(joined, "暂无节点") {
 		t.Fatalf("空状态提示缺失:\n%s", joined)
 	}
-	// 工具栏与分页栏就位。
+	// 工具栏就位（底部状态栏在空数据时不再显示分页信息，
+	// 因为列表已改为连续滚动，没有"页码"这个概念）。
 	if !strings.Contains(joined, "代理组") || !strings.Contains(joined, "测试延迟") || !strings.Contains(joined, "刷新") {
 		t.Fatalf("工具栏控件缺失:\n%s", joined)
-	}
-	if !strings.Contains(joined, "1 / 1") {
-		t.Fatalf("分页信息缺失:\n%s", joined)
 	}
 }
 

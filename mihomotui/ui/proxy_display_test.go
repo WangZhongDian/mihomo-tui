@@ -51,7 +51,7 @@ func TestProxyCardLongFlagNameKeepsDelayLine(t *testing.T) {
 		Type:  "Shadowsocks",
 		Delay: 123,
 	}
-	card := createProxyCard(node, false, 22, func() {}, func() {})
+	card := createProxyCard(node, proxyCardState{}, 22, func() {}, func() {})
 	lines := renderPrimitive(t, card, 32, 4)
 
 	if strings.ContainsRune(strings.Join(lines, ""), '🇯') {
@@ -74,7 +74,7 @@ func TestProxyCardLongFlagNameKeepsDelayLine(t *testing.T) {
 // 回归：名称里的方括号必须原样显示，不能被当作 tview 标签吞掉。
 func TestProxyCardKeepsBracketsInName(t *testing.T) {
 	node := mihomotui.ProxyNode{Name: "香港[HK] 01", Type: "Shadowsocks", Delay: 50}
-	card := createProxyCard(node, false, 30, func() {}, func() {})
+	card := createProxyCard(node, proxyCardState{}, 30, func() {}, func() {})
 	lines := renderPrimitive(t, card, 36, 4)
 	if !strings.Contains(lines[1], "香港[HK] 01") {
 		t.Fatalf("方括号被吞掉: %q", lines[1])
@@ -84,7 +84,7 @@ func TestProxyCardKeepsBracketsInName(t *testing.T) {
 // 选中态同样处理（另一套文本模板，避免只修了未选中分支）。
 func TestProxyCardSelectedBranchSanitized(t *testing.T) {
 	node := mihomotui.ProxyNode{Name: "🇸🇬AWS新加坡02 | 电信移动联通推荐", Type: "Trojan", Delay: 88}
-	card := createProxyCard(node, true, 20, func() {}, func() {})
+	card := createProxyCard(node, proxyCardState{Selected: true}, 20, func() {}, func() {})
 	lines := renderPrimitive(t, card, 30, 4)
 	if strings.ContainsRune(strings.Join(lines, ""), '🇸') {
 		t.Fatalf("选中态仍在输出区域指示符: %q", lines)
@@ -100,7 +100,7 @@ func TestProxyCardSelectedBranchSanitized(t *testing.T) {
 // nameWidth 为 0（宽度未知）时不应截断，也不应 panic。
 func TestProxyCardWithoutKnownWidth(t *testing.T) {
 	node := mihomotui.ProxyNode{Name: "🇯🇵AWS日本06", Type: "Shadowsocks", Delay: 1}
-	card := createProxyCard(node, false, 0, func() {}, func() {})
+	card := createProxyCard(node, proxyCardState{}, 0, func() {}, func() {})
 	lines := renderPrimitive(t, card, 40, 4)
 	if !strings.Contains(lines[1], "JPAWS日本06") {
 		t.Fatalf("宽度未知时不应截断: %q", lines[1])
@@ -124,7 +124,7 @@ func TestProxyCardKeepsDelayVisibleWhenNarrow(t *testing.T) {
 	for _, d := range delays {
 		for _, typ := range types {
 			node := mihomotui.ProxyNode{Name: "🇯🇵AWS日本06 | 电信移动联通推荐", Type: typ, Delay: d.delay}
-			card := createProxyCard(node, false, 16, func() {}, func() {})
+			card := createProxyCard(node, proxyCardState{}, 16, func() {}, func() {})
 			lines := renderPrimitive(t, card, 26, 4)
 			if !strings.Contains(lines[2], d.text) {
 				t.Fatalf("type=%s delay=%s 的延迟被裁剪: %q", typ, d.text, lines[2])

@@ -3,7 +3,9 @@ package ui
 import (
 	"fmt"
 	"sort"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -30,7 +32,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 	visible.Store(true)
 
 	// 自适应参数
-	maxPerPage := 4
+	visibleRows := 4 // 可视区能放下的卡片行数
 	cardsPerRow := 2
 	cardHeight := 4
 	cardMinWidth := 24
@@ -66,19 +68,13 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 	// 节点卡片区域
 	nodesFlex := tview.NewFlex().SetDirection(tview.FlexRow)
 
-	// 分页按钮
-	prevBtn := tview.NewButton(" < ")
-	prevBtn.SetBorder(false)
-	nextBtn := tview.NewButton(" > ")
-	nextBtn.SetBorder(false)
+	// 底部状态栏：显示可视范围与总数（不是页码——列表是连续滚动的）
 	pageInfo := tview.NewTextView().
 		SetTextAlign(tview.AlignCenter).
 		SetDynamicColors(true)
 
 	bottomBar := tview.NewFlex().
-		AddItem(prevBtn, 5, 0, false).
-		AddItem(pageInfo, 12, 0, false).
-		AddItem(nextBtn, 5, 0, false)
+		AddItem(pageInfo, 0, 1, false)
 
 	// 先声明后赋值，解决 render 与各操作回调之间的循环引用。
 	var (
@@ -90,21 +86,37 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 		testAllNodes      func()
 	)
 
+	// 滚动区：卡片列表 + 右侧单独占一列的滑动条。
+	// 滑动条独立成列而不是画在内容里，卡片宽度计算就不必为它让位。
+	scrollList := newScrollBar(
+		func() (total, top, height int) {
+			return state.totalRows(cardsPerRow), state.scrollTop, visibleRows
+		},
+		func(top int) {
+			state.scrollTo(top, visibleRows, cardsPerRow)
+			render(false)
+		},
+	)
+	scrollArea := tview.NewFlex().
+		AddItem(nodesFlex, 0, 1, false).
+		AddItem(scrollList, 1, 0, false)
+
 	// nodeNameWidth 计算卡片内节点名的可用显示宽度（左右边框 2 列、
 	// 右侧「测」按钮 4 列、首行「 ● 」前缀 3 列、右侧留白 1 列）。
 	// 宽度未知（首帧）时返回 0，表示不截断。
+	// 滑动条单独占一列，必须从可用宽度里扣掉，否则长名称会被多算一格。
 	nodeNameWidth := func() int {
 		if cardsPerRow <= 0 || pageWidth <= 0 {
 			return 0
 		}
-		return max(pageWidth/cardsPerRow-10, 8)
+		return max((pageWidth-1)/cardsPerRow-10, 8)
 	}
 
 	// render 按当前视图状态重绘卡片。
 	// force=false 时先比较渲染签名，内容完全一致则直接返回，避免无谓重建与闪烁。
 	render = func(force bool) {
 		nameWidth := nodeNameWidth()
-		sig := state.signature(nameWidth, maxPerPage)
+		sig := state.signature(nameWidth, visibleRows, cardsPerRow)
 		if !force && sig == state.lastSig {
 			return
 		}
@@ -113,7 +125,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 		nodesFlex.Clear()
 		group := state.currentGroup()
 		if group == nil || len(group.Nodes) == 0 {
-			pageInfo.SetText(" 1 / 1 ")
+			pageInfo.SetText("")
 			empty := tview.NewTextView().
 				SetTextAlign(tview.AlignCenter).
 				SetText("\n" + T("proxy.empty"))
@@ -122,10 +134,23 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 		}
 
 		total := len(group.Nodes)
-		state.clampPage(maxPerPage)
-		start := state.page * maxPerPage
-		end := min(start+maxPerPage, total)
-		pageInfo.SetText(fmt.Sprintf(" %d / %d ", state.page+1, state.totalPages(maxPerPage)))
+		totalRows := state.totalRows(cardsPerRow)
+		// 注意：这里只做越界收敛，不调用 ensureVisible。
+		// 否则拖动滑动条（视口由用户决定）会被光标立刻拉回去。
+		// 光标可见性由各入口自己负责：moveByRows 调 ensureVisible，
+		// scrollTo 调 snapCursorIntoView。
+		state.clampScroll(totalRows, visibleRows)
+
+		// 连续滚动：从 scrollTop 行开始渲染到可视区底部为止。
+		// 只构造可见的卡片，滚得再远也不会一次性创建全部节点。
+		start := state.scrollTop * cardsPerRow
+		end := min(start+visibleRows*cardsPerRow, total)
+		pageInfo.SetText(fmt.Sprintf(" %d-%d / %d ", start+1, end, total))
+
+		// 预分配矩形槽位：append 可能扩容换底层数组，
+		// 若卡片持有指向旧数组元素的指针，回写就会写到废弃内存里。
+		// 可见卡片数上限是 visibleRows*cardsPerRow，一次分配足够。
+		state.nodeRects = make([]proxyCardRect, 0, visibleRows*cardsPerRow+cardsPerRow)
 
 		var rowFlex *tview.Flex
 		count := 0
@@ -141,11 +166,19 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 			// 回调只捕获名字（值拷贝），不捕获下标也不持有旧切片指针：
 			// 节点顺序可能因测速重排而变，旧指针在刷新后也已失效。
 			groupName, nodeName := group.Name, node.Name
-			card := createProxyCard(node, nodeName == state.nodeName, nameWidth,
+			card := createProxyCard(node, proxyCardState{
+				Selected: nodeName == group.Now,
+				Focused:  nodeName == state.cursorName,
+				Hovered:  nodeName == state.hoverName,
+			}, nameWidth,
 				func() { selectNode(groupName, nodeName) },
 				func() { testSingleNode(groupName, nodeName) },
 			)
-			rowFlex.AddItem(card, 0, 1, false)
+			// 每张卡片一个独立矩形槽位，由 namedCard.Draw 在绘制时回写。
+			// 这样鼠标反查用的坐标必然与屏幕上看到的一致。
+			state.nodeRects = append(state.nodeRects, proxyCardRect{name: nodeName})
+			slot := &state.nodeRects[len(state.nodeRects)-1]
+			rowFlex.AddItem(&namedCard{Primitive: card, name: nodeName, rect: slot}, 0, 1, false)
 			count++
 		}
 		if rowFlex != nil {
@@ -171,8 +204,8 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 				return
 			}
 			state.groupName = state.groups[i].Name
-			state.nodeName = ""
-			state.page = 0
+			state.cursorName = ""
+			state.scrollTop = 0
 			state.normalizeGroup()
 			render(false)
 		})
@@ -211,10 +244,21 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 		}()
 	}
 
-	// selectNode 选中节点：只改变高亮，不重排节点、不翻页。
+	// selectNode 提交选中：把该节点交给 mihomo，同时把光标移到它上面。
+	//
+	// 选中（group.Now）与焦点（cursorName）是两个独立状态：
+	// 这里是一次明确的"就用这个"操作，所以两者都更新。
+	// 远端失败时把 Now 回滚，避免界面显示一个并未生效的节点。
 	selectNode = func(groupName, nodeName string) {
-		state.nodeName = nodeName
+		prev := ""
+		if i := indexOfGroup(state.groups, groupName); i >= 0 {
+			prev = state.groups[i].Now
+		}
+		state.cursorName = nodeName
+		state.applySelection(groupName, nodeName)
+		state.ensureVisible(visibleRows, cardsPerRow)
 		render(false)
+
 		go func() {
 			api, err := mihomotui.GetMihomoAPI()
 			if err != nil {
@@ -222,6 +266,11 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 			}
 			if err := api.SelectProxy(groupName, nodeName); err != nil {
 				mihomotui.Warnf("选择代理失败: %v", err)
+				// 回滚到操作前的选中节点，界面不能停留在未生效的状态。
+				app.QueueUpdateDraw(func() {
+					state.applySelection(groupName, prev)
+					render(false)
+				})
 			}
 		}()
 	}
@@ -255,7 +304,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 					return
 				}
 				if state.setNodeDelay(groupName, nodeName, delay) {
-					state.sortAndFollow(maxPerPage)
+					state.sortAndFollow()
 				}
 				render(false)
 			})
@@ -324,7 +373,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 				state.applyDelays(groupName, delays)
 				// 其余未返回结果的节点按超时收尾。
 				state.resolveTesting(groupName, mihomotui.DelayTimeout)
-				state.sortAndFollow(maxPerPage)
+				state.sortAndFollow()
 				render(false)
 			})
 		}()
@@ -333,24 +382,10 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 	testBtn.SetSelectedFunc(testAllNodes)
 	refreshBtn.SetSelectedFunc(refreshFromServer)
 
-	// 上一页 / 下一页：只改变页码，不改动顺序与其他状态。
-	prevBtn.SetSelectedFunc(func() {
-		if state.page > 0 {
-			state.page--
-			render(false)
-		}
-	})
-	nextBtn.SetSelectedFunc(func() {
-		if state.page < state.totalPages(maxPerPage)-1 {
-			state.page++
-			render(false)
-		}
-	})
-
 	// 主布局
 	page := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(toolbar, 3, 0, false).
-		AddItem(nodesFlex, 0, 1, false).
+		AddItem(scrollArea, 0, 1, false).
 		AddItem(bottomBar, 1, 0, false)
 
 	// 页面级键盘捕获：方向键在节点卡片间导航，r 手动刷新。
@@ -363,7 +398,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 			return event
 		}
 		total := len(group.Nodes)
-		cur := indexOfNode(group.Nodes, state.nodeName)
+		cur := indexOfNode(group.Nodes, state.cursorName)
 
 		switch event.Key() {
 		case tcell.KeyTab:
@@ -377,75 +412,195 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 			}
 			return event
 		case tcell.KeyRight:
+			// 右移一格（同一行的下一张卡），到行末则换到下一行行首。
+			// 连续滚动下"换行"就是光标继续往后走，不需要单独处理翻页。
 			if cur >= 0 && cur < total-1 {
-				state.nodeName = group.Nodes[cur+1].Name
-				if cur+1 >= (state.page+1)*maxPerPage {
-					state.page++
-				}
+				state.cursorName = group.Nodes[cur+1].Name
+				state.ensureVisible(visibleRows, cardsPerRow)
 				render(false)
 			}
 			return nil
 		case tcell.KeyLeft:
 			if cur > 0 {
-				state.nodeName = group.Nodes[cur-1].Name
-				if cur-1 < state.page*maxPerPage {
-					state.page--
-				}
+				state.cursorName = group.Nodes[cur-1].Name
+				state.ensureVisible(visibleRows, cardsPerRow)
 				render(false)
 			}
 			return nil
 		case tcell.KeyDown:
-			if cur >= 0 && cur+cardsPerRow < total {
-				next := cur + cardsPerRow
-				state.nodeName = group.Nodes[next].Name
-				if next >= (state.page+1)*maxPerPage {
-					state.page = next / maxPerPage
-				}
+			// 按行移动：一行有多张卡，所以一次跨 cardsPerRow 个节点。
+			if state.moveByRows(1, visibleRows, cardsPerRow) {
 				render(false)
 			}
 			return nil
 		case tcell.KeyUp:
-			if cur-cardsPerRow >= 0 {
-				next := cur - cardsPerRow
-				state.nodeName = group.Nodes[next].Name
-				if next < state.page*maxPerPage {
-					state.page = next / maxPerPage
+			if state.moveByRows(-1, visibleRows, cardsPerRow) {
+				render(false)
+			}
+			return nil
+		case tcell.KeyPgDn:
+			// 向下翻一屏：光标跨一屏，视口随之滚动（与 ↓ 同一条路径）。
+			// 不能只滚动视口而不动光标，否则下一个 ↓ 会把视口拉回光标处，
+			// 表现为"翻页后又弹回来"。
+			moved := false
+			for i := 0; i < visibleRows; i++ {
+				if !state.moveByRows(1, visibleRows, cardsPerRow) {
+					break
 				}
+				moved = true
+			}
+			if moved {
+				render(false)
+			}
+			return nil
+		case tcell.KeyPgUp:
+			moved := false
+			for i := 0; i < visibleRows; i++ {
+				if !state.moveByRows(-1, visibleRows, cardsPerRow) {
+					break
+				}
+				moved = true
+			}
+			if moved {
+				render(false)
+			}
+			return nil
+		case tcell.KeyHome:
+			state.scrollTop = 0
+			if len(group.Nodes) > 0 {
+				state.cursorName = group.Nodes[0].Name
+			}
+			render(false)
+			return nil
+		case tcell.KeyEnd:
+			if total > 0 {
+				state.cursorName = group.Nodes[total-1].Name
+				state.ensureVisible(visibleRows, cardsPerRow)
 				render(false)
 			}
 			return nil
 		case tcell.KeyEnter:
-			// 代理页面 Enter 只是确认当前选中（已高亮），无需额外操作
+			// Enter 才是"提交"：把焦点所在节点交给 mihomo。
+			// 方向键/滚轮只移动焦点，不会切换实际生效的节点。
+			if cur >= 0 {
+				selectNode(group.Name, group.Nodes[cur].Name)
+			}
 			return nil
 		}
 		return event
 	})
 
-	// 自适应：根据终端宽高动态计算每页卡片数量和每行卡片数
+	// 悬停节流：鼠标移动事件数量极大（tcell 默认上报每个格子的移动），
+	// 而每次重绘约 100µs 量级、tview 每次事件后还会整屏重画，
+	// 逐事件重绘会让事件队列堆积，表现为"鼠标移过去 2-3 秒后才跟上"。
+	//
+	// 两个措施：
+	//  1. 冷却是时间闸门，窗口内的移动事件只记下最新位置，不重绘；
+	//  2. 重绘通过 QueueUpdateDraw 合并，窗口结束时只画最新那一帧。
+	var (
+		hoverMu      sync.Mutex
+		hoverPending bool
+		hoverLastAt  time.Time
+	)
+	const hoverThrottle = 60 * time.Millisecond
+
+	// applyHover 把最新鼠标位置换算成悬停节点。
+	// 只有悬停目标真正变化时才标记需要重绘，避免同一张卡片上反复重画。
+	applyHover := func(px, py int) bool {
+		name := state.nodeAt(px, py)
+		if name == state.hoverName {
+			return false
+		}
+		state.hoverName = name
+		// 悬停时同步把焦点移过去：鼠标所在处就是"当前查看"的位置。
+		if name != "" {
+			state.cursorName = name
+		}
+		return true
+	}
+
+	// scheduleHoverRedraw 用合并的方式安排一次重绘。
+	// 窗口内的多次移动会共享同一次绘制，事件再多也不会堆积。
+	scheduleHoverRedraw := func() {
+		hoverMu.Lock()
+		if hoverPending {
+			hoverMu.Unlock()
+			return
+		}
+		wait := hoverThrottle - time.Since(hoverLastAt)
+		if wait < 0 {
+			wait = 0
+		}
+		hoverPending = true
+		time.AfterFunc(wait, func() {
+			hoverMu.Lock()
+			hoverPending = false
+			hoverLastAt = time.Now()
+			hoverMu.Unlock()
+			app.QueueUpdateDraw(func() {
+				if visible.Load() {
+					render(false)
+				}
+			})
+		})
+		hoverMu.Unlock()
+	}
+
+	// 滚轮滚动 + 鼠标悬停聚焦，统一挂在页面级 mouse capture 上。
+	//
+	// 必须挂在 page 上而不是卡片上：卡片是每次重绘时新建的，
+	// 挂在那里会随重绘反复安装，且在无节点时无处可挂。
+	page.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		// 悬停只移动焦点，不改变实际生效的节点。
+		if action == tview.MouseMove && event != nil {
+			px, py := event.Position()
+			if applyHover(px, py) {
+				scheduleHoverRedraw()
+			}
+			// 返回 nil 事件 + 非 MouseConsumed 的 action：
+			// Box.WrapMouseHandler 只在 action==MouseConsumed 时置 consumed=true，
+			// 而 tview 仅在这个布尔为真时才整屏重绘。于是这次移动既不会
+			// 派发给子控件，也不会触发一次约 100µs 的整屏重画，
+			// 重绘完全由 scheduleHoverRedraw 的 60ms 窗口合并。
+			return tview.MouseMove, nil
+		}
+		// 鼠标松开时清掉悬停高亮。
+		if action == tview.MouseLeftUp && state.hoverName != "" {
+			state.hoverName = ""
+			render(false)
+		}
+		return proxyScrollCapture(state,
+			func() int { return visibleRows },
+			func() int { return cardsPerRow },
+			render,
+		)(action, event)
+	})
+
+	// 自适应：根据终端宽高动态计算可视行数和每行卡片数
 	lastWidth, lastHeight := 0, 0
 	page.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
-		// 宽度自适应：每行卡片数
-		newCardsPerRow := min(max(width/cardMinWidth, 1), 4)
+		// 宽度自适应：每行卡片数（滑动条单独占一列，从可用宽度里扣掉）
+		newCardsPerRow := min(max((width-1)/cardMinWidth, 1), 4)
 
-		// 高度自适应：每页行数
-		availableHeight := max(
-			// toolbar(3) + bottomBar(1)
-			height-4, cardHeight)
-		rowsPerPage := max(availableHeight/cardHeight, 1)
-
-		newMaxPerPage := rowsPerPage * newCardsPerRow
+		// 高度自适应：可视行数（toolbar 3 行 + bottomBar 1 行）
+		availableHeight := max(height-4, cardHeight)
+		newVisibleRows := max(availableHeight/cardHeight, 1)
 
 		// 只在变化时刷新，避免无限循环
 		if width != lastWidth || height != lastHeight ||
-			newMaxPerPage != maxPerPage || newCardsPerRow != cardsPerRow {
+			newVisibleRows != visibleRows || newCardsPerRow != cardsPerRow {
 			lastWidth = width
 			lastHeight = height
 			pageWidth = width
-			maxPerPage = newMaxPerPage
+			visibleRows = newVisibleRows
 			cardsPerRow = newCardsPerRow
 			// 终端尺寸变化会改变渲染签名，因此这里必须强制重绘。
 			render(true)
 		}
+
+		// 注意：不要在这里采集卡片矩形。SetDrawFunc 早于子项布局，
+		// 此时所有卡片坐标还是 (0,0)，采集出来的反查表会把每次悬停
+		// 都解析成第一张卡片。矩形由 namedCard.Draw 在绘制时回写。
 
 		return x, y, width, height
 	})
@@ -483,6 +638,73 @@ func (p *proxyPage) OnShow() {
 func (p *proxyPage) Stop() {
 	if p.onStop != nil {
 		p.onStop()
+	}
+}
+
+// proxyCardRect 记录一张已渲染卡片的屏幕矩形，用于鼠标悬停时反查节点。
+type proxyCardRect struct {
+	name string
+	x, y int
+	w, h int
+}
+
+// hit 判断坐标是否落在该卡片内。
+func (r proxyCardRect) hit(px, py int) bool {
+	return px >= r.x && px < r.x+r.w && py >= r.y && py < r.y+r.h
+}
+
+// nodeAt 返回坐标 (px,py) 命中的节点名；未命中返回空串。
+// 矩形由 namedCard.Draw 在每次绘制时回写，因此坐标始终与屏幕一致。
+func (s *proxyViewState) nodeAt(px, py int) string {
+	for _, r := range s.nodeRects {
+		if r.hit(px, py) {
+			return r.name
+		}
+	}
+	return ""
+}
+
+// namedCard 把节点名和卡片绑在一起，便于绘制时按坐标反查节点。
+// tview 的 Flex 只保存 Primitive，节点名无法从中读出，所以在这里携带。
+//
+// 卡片矩形在 Draw 里回写：Flex 会在调用 Draw 之前 SetRect，
+// 因此 Draw 执行时坐标已经确定，这是唯一能拿到真实位置的安全时机
+// （页面级 SetDrawFunc 早于子项布局，那时读到的全是 0）。
+type namedCard struct {
+	tview.Primitive
+	name string
+	rect *proxyCardRect
+}
+
+// Draw 记录本次绘制的实际矩形，再正常绘制卡片。
+func (c *namedCard) Draw(screen tcell.Screen) {
+	if c.rect != nil {
+		x, y, w, h := c.GetRect()
+		*c.rect = proxyCardRect{name: c.name, x: x, y: y, w: w, h: h}
+	}
+	c.Primitive.Draw(screen)
+}
+
+// proxyScrollCapture 构造滚轮捕获：按行移动选中节点，越界自动翻页。
+//
+// 与键盘上下键走同一条路径（moveByRows），因此滚一格和按一次 ↓ 的效果
+// 完全一致，不会出现「鼠标滚得和键盘跳得不一样」。每页数量与每行数量
+// 用回调读取，因为这些值由绘制函数按终端尺寸动态计算。
+func proxyScrollCapture(state *proxyViewState, perPage, cardsPerRow func() int, render func(bool)) func(tview.MouseAction, *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+	return func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		switch action {
+		case tview.MouseScrollUp, tview.MouseScrollDown:
+			delta := 1
+			if action == tview.MouseScrollUp {
+				delta = -1
+			}
+			if state.moveByRows(delta, perPage(), cardsPerRow()) {
+				render(false)
+			}
+			// 始终消费：否则事件会漏给内层控件造成二次滚动。
+			return tview.MouseConsumed, nil
+		}
+		return action, event
 	}
 }
 
@@ -537,10 +759,28 @@ func cardMetaLine(typeName, delayText string, nameWidth int) string {
 	return indent + TruncateDisplay(typeName, budget) + " " + delayText
 }
 
+// proxyCardState 描述一张节点卡片的视觉状态。
+//
+// 三种状态必须是正交的（可以同时成立），因为"焦点"和"选中"
+// 是两个独立概念：
+//   - Selected：该节点是 mihomo 实际生效的节点（group.Now），
+//     只由 Enter 或鼠标点击改变；用 ✓ 标题 + 实心强调色左边条表示；
+//   - Focused：键盘/滚轮当前停留的节点，用粗焦点边框表示；
+//   - Hovered：鼠标悬停的节点，选中态与焦点态都缺席时才生效，
+//     用弱化的选中底色表示"可点击"。
+//
+// 之前的实现只有一个 bool，导致"浏览到别的节点"时当前生效节点的高亮
+// 消失了，用户无法分辨哪个是正在使用的节点。
+type proxyCardState struct {
+	Selected bool
+	Focused  bool
+	Hovered  bool
+}
+
 // createProxyCard 创建代理节点卡片。
 // nameWidth 是节点名可用的显示宽度（0 表示按终端裁剪不预处理），
 // 超过该宽度的名称会被截断，保证类型/延迟行始终可见。
-func createProxyCard(node mihomotui.ProxyNode, selected bool, nameWidth int, onClick func(), onTest func()) tview.Primitive {
+func createProxyCard(node mihomotui.ProxyNode, st proxyCardState, nameWidth int, onClick func(), onTest func()) tview.Primitive {
 	// 延迟颜色与文本
 	delayColor := DelayColor(node.Delay)
 	delayText := DelayText(node.Delay)
@@ -551,26 +791,48 @@ func createProxyCard(node mihomotui.ProxyNode, selected bool, nameWidth int, onC
 	displayType := SanitizeDisplayText(node.Type)
 	metaLine := cardMetaLine(displayType, delayText, nameWidth)
 
-	// 信息文本
-	var text string
-	if selected {
-		text = fmt.Sprintf(
-			" [white::b]● %s[-:-:-]\n%s",
-			displayName, metaLine,
-		)
-	} else {
-		text = fmt.Sprintf(
-			" [%s]●[-] [::b]%s[-:-:-]\n[%s]%s[-]",
-			delayColor, displayName, delayColor, metaLine,
-		)
+	// 第一行左侧的状态符号：
+	//   ✓ 正在使用（选中）  ▸ 键盘停留（焦点）  ● 普通节点
+	//
+	// symbolTag 用于文本标签（需要颜色名串），symbolColor 用于边框/标题
+	// （需要 tcell.Color）。两者指同一个颜色，但 API 类型不同，必须分开存。
+	symbol := "●"
+	symbolTag := delayColor
+	symbolColor := colorMuted
+	switch {
+	case st.Selected:
+		symbol = "✓"
+		symbolTag = mihomotui.ColorOK
+		symbolColor = colorOK
+	case st.Focused:
+		symbol = "▸"
+		symbolTag = mihomotui.ColorAccent
+		symbolColor = colorAccent
 	}
+
+	// 节点名颜色按"选中 > 焦点 > 普通"取舍，保证一眼能看出正在用哪个。
+	nameTag := "[::b]"
+	switch {
+	case st.Selected:
+		nameTag = "[" + mihomotui.ColorOK + "::b]"
+	case st.Focused:
+		nameTag = "[" + mihomotui.ColorAccent + "::b]"
+	}
+
+	text := fmt.Sprintf(
+		" [%s]%s[-] %s%s[-:-:-]\n[%s]%s[-]",
+		symbolTag, symbol, nameTag, displayName, delayColor, metaLine,
+	)
 
 	info := tview.NewTextView().
 		SetText(text).
 		SetDynamicColors(true).
 		// 关闭自动换行：长名称按卡片宽度裁剪（已提前截断），
 		// 不再把第二行类型/延迟挤到卡片外。
-		SetWrap(false)
+		SetWrap(false).
+		// 关闭滚动：否则滚轮会被这个两行的 TextView 当成「滚动节点名文本」
+		// 消费掉，翻页逻辑永远收不到事件。
+		SetScrollable(false)
 
 	// 单独测试按钮
 	testBtn := tview.NewButton(T("proxy.test"))
@@ -582,19 +844,53 @@ func createProxyCard(node mihomotui.ProxyNode, selected bool, nameWidth int, onC
 		AddItem(info, 0, 1, false).
 		AddItem(testBtn, 4, 0, true)
 	card.SetBorder(true)
+	card.SetTitleAlign(tview.AlignLeft)
 
-	if selected {
-		card.SetBorderColor(colorAccent)
-		card.SetBorderAttributes(tcell.AttrBold)
+	// 视觉层级：标题 + 边框 + 符号，多层表达，不只靠颜色区分。
+	switch {
+	case st.Selected:
+		// 正在使用：最强调。绿色 ✓ 标题 + 粗绿边框。
 		card.SetTitle(" ✓ ")
-		card.SetTitleColor(colorAccent)
-		card.SetTitleAlign(tview.AlignLeft)
+		card.SetTitleColor(symbolColor)
+		card.SetBorderColor(symbolColor)
+		card.SetBorderAttributes(tcell.AttrBold)
+	case st.Focused:
+		// 键盘/鼠标停留：强调色 ▸ 标题 + 粗强调边框，但不用 ✓（尚未生效）。
+		card.SetTitle(" ▸ ")
+		card.SetTitleColor(symbolColor)
+		card.SetBorderColor(symbolColor)
+		card.SetBorderAttributes(tcell.AttrBold)
+	case st.Hovered:
+		// 鼠标悬停（既非选中也非焦点时）：只给弱边框表示"可点击"。
+		card.SetBorderColor(colorTextDim)
+	default:
+		// 普通节点保持默认低对比边框，界面才不会框线密布。
 	}
 
-	// 鼠标点击信息区域选中
+	// 整张卡片可点击选中：点边框、空白处、节点名都能选中。
+	// 「测」按钮是可点击控件，点它应当是测速而不是选中，所以先排除按钮区域。
+	card.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		if action != tview.MouseLeftClick && action != tview.MouseLeftDown {
+			return action, event
+		}
+		if event != nil {
+			if x, y := event.Position(); testBtn.InRect(x, y) {
+				return action, event
+			}
+		}
+		onClick()
+		return action, event
+	})
+
+	// 内层 TextView 会抢焦点并在点击时 setFocus(自己)，页面级方向键守卫
+	// （app.GetFocus() != page）随即把按键全部放行，鼠标点过一次后键盘就废了。
+	// 在信息区范围内消费掉事件，让焦点留在页面本身；范围外的点击
+	// （如「测」按钮）原样放行，不影响按钮自身处理。
 	info.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
-		if action == tview.MouseLeftClick || action == tview.MouseLeftDown {
-			onClick()
+		if event != nil {
+			if x, y := event.Position(); info.InRect(x, y) {
+				return tview.MouseConsumed, nil
+			}
 		}
 		return action, event
 	})
