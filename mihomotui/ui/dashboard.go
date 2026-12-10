@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"github.com/rivo/uniseg"
 	"mihomotui/mihomotui"
 )
 
@@ -82,13 +85,202 @@ func buildSubCardText() string {
 			lines = append(lines, line)
 		}
 		if pool.Degraded && pool.LastSwitchReason != "" {
-			lines = append(lines, "  "+T("dashboard.pool.degraded")+": "+pool.LastSwitchReason)
+			// 切换原因里可能含节点名（带方括号），必须转义否则会被 tview 当成标签吞掉。
+			lines = append(lines, "  "+T("dashboard.pool.degraded")+": "+SanitizeDisplayText(pool.LastSwitchReason))
 		}
 	}
 	if len(lines) == 0 {
 		return "[" + mihomotui.ColorMuted + "]" + T("dashboard.pool.none_enabled") + "[-]"
 	}
 	return strings.Join(lines, "\n")
+}
+
+// trafficSparklineSamples 是流量趋势图的采样点数：约 12 秒窗口
+// （mihomo 流量流约 1 秒一个点），足够看出突发又不至于挤爆卡片。
+const trafficSparklineSamples = 12
+
+// trafficSparklineWidth 是趋势图的最大宽度（格）。
+const trafficSparklineWidth = 20
+
+// trafficRow 组装一行「标签 + 数值 + 趋势图」。
+//
+// 标签左对齐、数值右对齐、趋势图前留固定间隔：三者都按显示宽度补空格，
+// 保证上传/下载两行的趋势图从同一列开始。不做对齐时，中英文标签宽度不同、
+// 数值位数不同，图形会参差不齐。
+func trafficRow(label, color, value, spark string, labelWidth, valueWidth int) string {
+	labelPad := max(labelWidth-uniseg.StringWidth(label), 0)
+	valuePad := max(valueWidth-uniseg.StringWidth(value), 0)
+
+	var sb strings.Builder
+	sb.WriteString(" [" + mihomotui.ColorMuted + "]" + label)
+	sb.WriteString(strings.Repeat(" ", labelPad))
+	sb.WriteString("[-]  ")
+	sb.WriteString(strings.Repeat(" ", valuePad))
+	sb.WriteString("[" + color + "]")
+	sb.WriteString(value)
+	sb.WriteString("[-]")
+	if spark != "" {
+		// 固定 3 格间隔，让图形与数字之间透气。
+		sb.WriteString("   [" + color + "]")
+		sb.WriteString(spark)
+		sb.WriteString("[-]")
+	}
+	return sb.String()
+}
+
+// buildTrafficText 组装流量卡片正文：三行「标签 + 数值 + 趋势图」。
+//
+// 趋势图与对应数值同行，而不是单独占两行——独立成行时块字符贴着底边，
+// 两行之间没有间隔，视觉上会糊成一团。
+//
+// 上传与下载之间刻意留一个空行：两行趋势图都贴着行底，直接相邻会让
+// 上行的柱顶和下行的柱底视觉上连成一片，分不清属于哪一行。
+func buildTrafficText(up, down, totalMB float64, upSamples, downSamples []float64) string {
+	labels := []string{
+		T("dashboard.traffic.row.up"),
+		T("dashboard.traffic.row.down"),
+		T("dashboard.traffic.row.total"),
+	}
+	values := []string{
+		fmt.Sprintf("%.2f KB/s", up),
+		fmt.Sprintf("%.2f KB/s", down),
+		fmt.Sprintf("%.2f MB", totalMB),
+	}
+
+	labelWidth, valueWidth := 0, 0
+	for i := range labels {
+		labelWidth = max(labelWidth, uniseg.StringWidth(labels[i]))
+		valueWidth = max(valueWidth, uniseg.StringWidth(values[i]))
+	}
+
+	width := trafficSparklineWidth
+	if w := len(upSamples); w > 0 && w < width {
+		width = w
+	}
+
+	rows := []string{
+		trafficRow(labels[0], mihomotui.ColorInfo, values[0], RenderSparkline(upSamples, width), labelWidth, valueWidth),
+		// 每两条数值行之间都留一个空行：块字符贴着行底对齐，
+		// 相邻时上行柱顶会和下行柱底连成一片，分不清属于哪一行。
+		"",
+		trafficRow(labels[1], mihomotui.ColorAccentAlt, values[1], RenderSparkline(downSamples, width), labelWidth, valueWidth),
+		"",
+		trafficRow(labels[2], mihomotui.ColorWarn, values[2], "", labelWidth, valueWidth),
+	}
+	return strings.Join(rows, "\n")
+}
+
+// trafficReconnectMinBackoff / trafficReconnectMaxBackoff 控制流量流断线重连的退避区间。
+// mihomo 的 /traffic 是长连接，内核重启或端口未就绪时会立刻断开，
+// 没有重连就会让流量卡片永远停在初始文案。
+const (
+	trafficReconnectMinBackoff = 1 * time.Second
+	trafficReconnectMaxBackoff = 30 * time.Second
+)
+
+// trafficStreamState 保存流量流的累计量与趋势图采样。
+// 只在流量 goroutine 内读写；UI 线程只通过 Snapshot 拿到副本。
+type trafficStreamState struct {
+	totalUp   float64
+	totalDown float64
+	upRing    *trafficRing
+	downRing  *trafficRing
+}
+
+// consumeTrafficStream 消费一次流量流，直到连接断开或 ctx 取消。
+// 返回 received 表示是否至少收到过一个采样点（用于重置重连退避）。
+//
+// queue 负责把渲染任务投递到 UI 线程（生产环境传 app.QueueUpdateDraw）。
+// 抽成回调而不是直接依赖 *tview.Application，是因为 QueueUpdateDraw 在
+// app.Run() 之前会永久阻塞，导致该函数无法被单测覆盖。
+func consumeTrafficStream(ctx context.Context, queue func(func()), statsCard *tview.TextView, state *trafficStreamState) (received bool, err error) {
+	api, err := mihomotui.GetMihomoAPI()
+	if err != nil {
+		return false, fmt.Errorf("获取 mihomo API 客户端: %w", err)
+	}
+	resp, err := api.GetTrafficStream()
+	if err != nil {
+		return false, fmt.Errorf("建立流量流: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("流量流返回 HTTP %d", resp.StatusCode)
+	}
+
+	// scanner.Scan() 会在长连接上阻塞，ctx 取消时无法自己醒来。
+	// 因此监听 ctx 并主动关闭 body：关闭会让阻塞的 Read 立刻返回，
+	// 避免页面切走后 goroutine 泄漏。
+	streamDone := make(chan struct{})
+	defer close(streamDone)
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = resp.Body.Close()
+		case <-streamDone:
+		}
+	}()
+
+	scanner := bufio.NewScanner(resp.Body)
+	for scanner.Scan() {
+		select {
+		case <-ctx.Done():
+			return received, nil
+		default:
+		}
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		if after, ok := strings.CutPrefix(line, "data:"); ok {
+			line = strings.TrimSpace(after)
+		}
+		if line == "" {
+			continue
+		}
+		var traffic struct {
+			Up        int64 `json:"up"`
+			Down      int64 `json:"down"`
+			UpTotal   int64 `json:"upTotal"`
+			DownTotal int64 `json:"downTotal"`
+		}
+		if jsonErr := json.Unmarshal([]byte(line), &traffic); jsonErr != nil {
+			continue
+		}
+		// mihomo 的 /traffic 返回的 up/down 是「字节/秒」(B/s)，不是 bit/s：
+		// statistic.Manager 每秒把这一秒累计的字节数 Swap 到 blip，Now() 直接返回该字节数。
+		// 早期实现按 bit/s 处理（除以 8）后又当作 KB/s 显示，等于把真实速率放大了
+		// 约 128 倍（1024/8），于是没有大流量时也会显示「几十 MB 上传」。
+		upSpeed := float64(traffic.Up) / 1024     // B/s -> KB/s
+		downSpeed := float64(traffic.Down) / 1024 // B/s -> KB/s
+		state.totalUp += upSpeed
+		state.totalDown += downSpeed
+		state.upRing.Push(upSpeed)
+		state.downRing.Push(downSpeed)
+		received = true
+		// 采样在写 goroutine 内复制一份交给 UI 线程，
+		// 避免渲染时与下一次 Push 竞争。
+		upSamples := state.upRing.Snapshot()
+		downSamples := state.downRing.Snapshot()
+		// 总计优先使用 mihomo 的权威累计字段（内核启动至今的字节数）：
+		// 它不受采样丢点、断线重连或浮点漂移影响。字段缺失（旧版内核）时
+		// 退回本地累加值，本地累加单位是 KB。
+		totalMB := (state.totalUp + state.totalDown) / 1024
+		if traffic.UpTotal > 0 || traffic.DownTotal > 0 {
+			totalMB = float64(traffic.UpTotal+traffic.DownTotal) / (1024 * 1024)
+		}
+		queue(func() {
+			statsCard.SetText(buildTrafficText(upSpeed, downSpeed, totalMB, upSamples, downSamples))
+		})
+	}
+	// ctx 取消时我们会主动关闭 body，scanner 会以 "use of closed network
+	// connection" 结束。这属于正常关闭路径，不能当成断线告警。
+	if ctx.Err() != nil {
+		return received, nil
+	}
+	if scanErr := scanner.Err(); scanErr != nil {
+		return received, fmt.Errorf("读取流量流: %w", scanErr)
+	}
+	return received, errors.New("流量流已关闭")
 }
 
 func subscriptionRemainingText(sub mihomotui.SubscriptionMeta) string {
@@ -129,16 +321,18 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 		SetText(buildSubCardText()).
 		SetDynamicColors(true)
 	subCard.SetBorder(true).
-		SetTitle(" " + T("dashboard.pool.title") + " ").
-		SetTitleAlign(tview.AlignLeft)
+		SetTitle(" "+T("dashboard.pool.title")+" ").
+		SetTitleAlign(tview.AlignLeft).
+		SetBorderPadding(0, 0, 1, 1)
 
 	// 当前节点卡片（动态更新）
 	nodeCard := tview.NewTextView().
 		SetText(T("dashboard.node.initial")).
 		SetDynamicColors(true)
 	nodeCard.SetBorder(true).
-		SetTitle(" " + T("dashboard.node.title") + " ").
-		SetTitleAlign(tview.AlignLeft)
+		SetTitle(" "+T("dashboard.node.title")+" ").
+		SetTitleAlign(tview.AlignLeft).
+		SetBorderPadding(0, 0, 1, 1)
 
 	updateNodeCard := func() {
 		go func() {
@@ -261,11 +455,12 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 	modeCard, refreshModeCard := newProxyModeCard(app)
 	// 流量统计卡片
 	statsCard := tview.NewTextView().
-		SetText(Tf("dashboard.traffic.initial", map[string]any{"Color": mihomotui.ColorWarn})).
+		SetText(T("dashboard.traffic.initial")).
 		SetDynamicColors(true)
 	statsCard.SetBorder(true).
-		SetTitle(" " + T("dashboard.traffic.title") + " ").
-		SetTitleAlign(tview.AlignLeft)
+		SetTitle(" "+T("dashboard.traffic.title")+" ").
+		SetTitleAlign(tview.AlignLeft).
+		SetBorderPadding(0, 0, 1, 1)
 
 	// 根级 Pages 容器与弹窗（已在页面开头创建，供各卡片共用）
 
@@ -289,53 +484,38 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 	rootPages.AddPage("main", grid, true, true)
 
 	// 流量流 goroutine
+	//
+	// mihomo 的 /traffic 是长连接：内核重启、端口未就绪、网络抖动都会让它
+	// 直接断开。早期实现失败一次就 return，导致流量卡片永远停在初始文案，
+	// 且没有任何提示或日志。这里改为带退避的重连。
 	go func() {
 		time.Sleep(1 * time.Second)
 		updateNodeCard()
-		api, err := mihomotui.GetMihomoAPI()
-		if err != nil {
-			return
+		state := &trafficStreamState{
+			upRing:   newTrafficRing(trafficSparklineSamples),
+			downRing: newTrafficRing(trafficSparklineSamples),
 		}
-		resp, err := api.GetTrafficStream()
-		if err != nil {
-			return
-		}
-		defer resp.Body.Close()
-		scanner := bufio.NewScanner(resp.Body)
-		totalUp, totalDown := 0.0, 0.0
-		for scanner.Scan() {
+		backoff := trafficReconnectMinBackoff
+		for {
 			select {
 			case <-ctx.Done():
 				return
 			default:
 			}
-			line := scanner.Text()
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
+			received, err := consumeTrafficStream(ctx, func(f func()) { app.QueueUpdateDraw(f) }, statsCard, state)
+			if err != nil {
+				mihomotui.Warnf("流量流中断: %v（%s 后重连）", err, backoff)
 			}
-			if after, ok := strings.CutPrefix(line, "data:"); ok {
-				line = strings.TrimSpace(after)
+			if received {
+				// 收到过数据说明连接确实是通的，重置退避避免抖动后长时间空等。
+				backoff = trafficReconnectMinBackoff
 			}
-			if line == "" {
-				continue
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff):
 			}
-			var traffic struct {
-				Up   int64 `json:"up"`
-				Down int64 `json:"down"`
-			}
-			if err := json.Unmarshal([]byte(line), &traffic); err != nil {
-				continue
-			}
-			upSpeed := float64(traffic.Up) / 8
-			downSpeed := float64(traffic.Down) / 8
-			totalUp += upSpeed
-			totalDown += downSpeed
-			app.QueueUpdateDraw(func() {
-				statsCard.SetText(Tf("dashboard.traffic.live", map[string]any{
-					"Color": mihomotui.ColorWarn, "Up": upSpeed, "Down": downSpeed, "Total": (totalUp + totalDown) / 1024,
-				}))
-			})
+			backoff = min(backoff*2, trafficReconnectMaxBackoff)
 		}
 	}()
 
@@ -557,7 +737,7 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 		AddItem(statusText, 0, 1, false).
 		AddItem(resText, 0, 1, false).
 		AddItem(buttons, 1, 0, true)
-	card.SetBorder(true).SetTitle(" " + T("dashboard.kernel.title") + " ")
+	card.SetBorder(true).SetTitle(" "+T("dashboard.kernel.title")+" ").SetBorderPadding(0, 0, 1, 1)
 	card.SetBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 
 	// 定时刷新状态
@@ -703,7 +883,7 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 		AddItem(content, 0, 1, false).
 		AddItem(bottom, 1, 0, true)
 
-	card.SetBorder(true).SetTitle(" " + T("dashboard.network.title") + " ")
+	card.SetBorder(true).SetTitle(" "+T("dashboard.network.title")+" ").SetBorderPadding(0, 0, 1, 1)
 	card.SetBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 
 	return card, update
@@ -784,7 +964,7 @@ func newProxyModeCard(app *tview.Application) (tview.Primitive, func()) {
 	card := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(tabs, 1, 0, true).
 		AddItem(content, 0, 1, false)
-	card.SetBorder(true).SetTitle(" " + T("dashboard.mode.title") + " ")
+	card.SetBorder(true).SetTitle(" "+T("dashboard.mode.title")+" ").SetBorderPadding(0, 0, 1, 1)
 	card.SetBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 
 	refresh = func() {

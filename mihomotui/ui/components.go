@@ -134,5 +134,7 @@ func NewCard(title string, content tview.Primitive) *tview.Flex {
 		SetTitle(fmt.Sprintf(" %s ", title)).
 		SetTitleAlign(tview.AlignLeft)
 	card.SetBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
+	// 左右各留 1 列，避免文字紧贴圆角边框。
+	card.SetBorderPadding(0, 0, 1, 1)
 	return card
 }

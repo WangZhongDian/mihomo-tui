@@ -18,6 +18,9 @@ var embeddedDaemonStarted bool
 
 // Run 启动 TUI 应用主循环。
 func Run(standalone bool) error {
+	// 主题必须在任何 tview 组件创建之前应用：tview.Styles 只在
+	// NewBox/NewButton/... 的构造函数里被读取，晚了就会留下一半默认色的控件。
+	applyTheme()
 	if err := ensureDaemon(standalone); err != nil {
 		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("startup.connect_error", map[string]any{"Error": err.Error()}))
 		os.Exit(1)

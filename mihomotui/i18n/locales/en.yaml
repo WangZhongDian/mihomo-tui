@@ -119,8 +119,10 @@ rules.title: Rules
 
     Mode: Automatic switching ({{.Type}})
 "dashboard.traffic.title": Traffic statistics
-"dashboard.traffic.initial": " Upload: [{{.Color}}]0.00[-] B/s\n Download: [{{.Color}}]0.00[-] B/s\n Total: [{{.Color}}]0.0[-] MB"
-"dashboard.traffic.live": " Upload: [{{.Color}}]{{printf \"%.2f\" .Up}}[-] KB/s\n Download: [{{.Color}}]{{printf \"%.2f\" .Down}}[-] KB/s\n Total: [{{.Color}}]{{printf \"%.2f\" .Total}}[-] MB"
+"dashboard.traffic.initial": " [gray]Upload[-]      [gray]0.00 KB/s[-]\n\n [gray]Download[-]    [gray]0.00 KB/s[-]\n\n [gray]Total[-]       [yellow]0.00 MB[-]"
+"dashboard.traffic.row.up": Upload
+"dashboard.traffic.row.down": Download
+"dashboard.traffic.row.total": Total
 "dashboard.connection_failed": Connection failed
 "dashboard.status.running": Running
 "dashboard.status.stopped": Stopped

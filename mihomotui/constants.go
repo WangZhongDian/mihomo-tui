@@ -50,14 +50,21 @@ const (
 	DelayTimeout  = -1 // 超时/失败
 )
 
-// 颜色常量（tview 动态颜色标签）
+// 颜色常量（tview 动态颜色标签）。
+//
+// 这些值会被 ui/theme.go 在启动时重定向到 mihomotui/palette.go 的语义色板，
+// 因此这里写的是"色名"而不是具体 hex：Go 侧 `"["+ColorOK+"]"` 拼串与 i18n
+// YAML 里的 `[green]` 共用同一张 tcell.ColorNames 表，一处覆盖全局生效。
+// 新增语义色时：先在 palette.go 定义，再在 ui/theme.go 的 installNamedColors 登记。
 const (
-	ColorOK     = "green"
-	ColorWarn   = "yellow"
-	ColorError  = "red"
-	ColorMuted  = "gray"
-	ColorInfo   = "blue"
-	ColorHeader = "blue::b"
+	ColorOK        = "green"
+	ColorWarn      = "yellow"
+	ColorError     = "red"
+	ColorMuted     = "gray"
+	ColorInfo      = "blue"
+	ColorHeader    = "blue::b"
+	ColorAccent    = "accent"
+	ColorAccentAlt = "accentalt"
 )
 
 // 可选的策略规则列表

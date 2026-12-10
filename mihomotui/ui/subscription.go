@@ -440,7 +440,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 
 			// 选中高亮
 			if idx == selectedSub {
-				card.SetBorderColor(tcell.ColorBlue)
+				card.SetBorderColor(colorAccent)
 				card.SetBorderAttributes(tcell.AttrBold)
 			}
 

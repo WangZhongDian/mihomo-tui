@@ -584,10 +584,10 @@ func createProxyCard(node mihomotui.ProxyNode, selected bool, nameWidth int, onC
 	card.SetBorder(true)
 
 	if selected {
-		card.SetBorderColor(tcell.ColorBlue)
+		card.SetBorderColor(colorAccent)
 		card.SetBorderAttributes(tcell.AttrBold)
 		card.SetTitle(" ✓ ")
-		card.SetTitleColor(tcell.ColorWhite)
+		card.SetTitleColor(colorAccent)
 		card.SetTitleAlign(tview.AlignLeft)
 	}
 

@@ -164,24 +164,24 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 		end := min(start+maxPerPage, len(filteredRules))
 		countInfo.SetText(fmt.Sprintf(" %d / %d ", len(filteredRules), len(allRules)))
 		pageInfo.SetText(fmt.Sprintf(" %d / %d ", currentPage+1, tp))
-		table.SetCell(0, 0, tview.NewTableCell(" # ").SetTextColor(tcell.ColorYellow).SetAttributes(tcell.AttrBold).SetAlign(tview.AlignCenter))
-		table.SetCell(0, 1, tview.NewTableCell(" "+T("rules.column.rule")+" ").SetTextColor(tcell.ColorYellow).SetAttributes(tcell.AttrBold))
-		table.SetCell(0, 2, tview.NewTableCell(" "+T("rules.column.type")+" ").SetTextColor(tcell.ColorYellow).SetAttributes(tcell.AttrBold))
-		table.SetCell(0, 3, tview.NewTableCell(" "+T("rules.column.policy")+" ").SetTextColor(tcell.ColorYellow).SetAttributes(tcell.AttrBold))
+		table.SetCell(0, 0, tview.NewTableCell(" # ").SetTextColor(colorAccentAlt).SetAttributes(tcell.AttrBold).SetAlign(tview.AlignCenter))
+		table.SetCell(0, 1, tview.NewTableCell(" "+T("rules.column.rule")+" ").SetTextColor(colorAccentAlt).SetAttributes(tcell.AttrBold))
+		table.SetCell(0, 2, tview.NewTableCell(" "+T("rules.column.type")+" ").SetTextColor(colorAccentAlt).SetAttributes(tcell.AttrBold))
+		table.SetCell(0, 3, tview.NewTableCell(" "+T("rules.column.policy")+" ").SetTextColor(colorAccentAlt).SetAttributes(tcell.AttrBold))
 		for i := start; i < end; i++ {
 			r := filteredRules[i]
 			row := i - start + 1
 			idxCell := tview.NewTableCell(fmt.Sprintf(" %d ", i+1)).SetAlign(tview.AlignCenter)
 			contentCell := tview.NewTableCell(" " + r.Content)
-			typeCell := tview.NewTableCell(r.Type).SetTextColor(tcell.ColorGray)
+			typeCell := tview.NewTableCell(r.Type).SetTextColor(colorMuted)
 			policyCell := tview.NewTableCell(r.Policy)
 			switch r.Policy {
 			case "DIRECT":
-				policyCell.SetTextColor(tcell.ColorGreen)
+				policyCell.SetTextColor(colorOK)
 			case "REJECT":
-				policyCell.SetTextColor(tcell.ColorRed)
+				policyCell.SetTextColor(colorBad)
 			default:
-				policyCell.SetTextColor(tcell.ColorBlue)
+				policyCell.SetTextColor(colorAccent)
 			}
 			table.SetCell(row, 0, idxCell)
 			table.SetCell(row, 1, contentCell)
@@ -189,7 +189,7 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 			table.SetCell(row, 3, policyCell)
 		}
 		if len(filteredRules) == 0 {
-			table.SetCell(1, 1, tview.NewTableCell(" "+T("rules.empty.no_match")+" ").SetTextColor(tcell.ColorGray))
+			table.SetCell(1, 1, tview.NewTableCell(" "+T("rules.empty.no_match")+" ").SetTextColor(colorMuted))
 		}
 	}
 
@@ -516,7 +516,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				AddItem(btnFlex, 8, 0, true)
 			card.SetBorder(true)
 			if idx == selectedRp {
-				card.SetBorderColor(tcell.ColorBlue)
+				card.SetBorderColor(colorAccent)
 				card.SetBorderAttributes(tcell.AttrBold)
 			}
 			listFlex.AddItem(card, cardHeight, 0, false)

@@ -119,8 +119,10 @@ rules.title: 规则
 
     模式: 自动切换（{{.Type}}）
 "dashboard.traffic.title": 流量统计
-"dashboard.traffic.initial": " 上传: [{{.Color}}]0.00[-] B/s\n 下载: [{{.Color}}]0.00[-] B/s\n 总计: [{{.Color}}]0.0[-] MB"
-"dashboard.traffic.live": " 上传: [{{.Color}}]{{printf \"%.2f\" .Up}}[-] KB/s\n 下载: [{{.Color}}]{{printf \"%.2f\" .Down}}[-] KB/s\n 总计: [{{.Color}}]{{printf \"%.2f\" .Total}}[-] MB"
+"dashboard.traffic.initial": " [gray]上传[-]      [gray]0.00 KB/s[-]\n\n [gray]下载[-]      [gray]0.00 KB/s[-]\n\n [gray]总计[-]      [yellow]0.00 MB[-]"
+"dashboard.traffic.row.up": 上传
+"dashboard.traffic.row.down": 下载
+"dashboard.traffic.row.total": 总计
 "dashboard.connection_failed": 连接失败
 "dashboard.status.running": 运行中
 "dashboard.status.stopped": 已停止

@@ -61,13 +61,29 @@ func DelayText(delay int) string {
 	}
 }
 
-// ProgressBar 生成进度条字符串
+// ProgressBar 生成进度条字符串。
+// 用圆头字符收尾，视觉上比纯方块更接近现代 UI 的进度条。
 func ProgressBar(width int, percent float64) string {
+	if width <= 0 {
+		return ""
+	}
 	filled := 0
 	if percent > 0 {
 		filled = min(int(percent/100*float64(width)), width)
 	}
-	return fmt.Sprintf("[%s]%s[-]%s", mihomotui.ColorInfo,
-		strings.Repeat("━", filled),
-		strings.Repeat("─", width-filled))
+	var sb strings.Builder
+	sb.WriteString("[" + mihomotui.ColorInfo + "]")
+	sb.WriteString(strings.Repeat("━", filled))
+	if filled > 0 && filled < width {
+		// 已填充部分的末端用圆头收口。
+		sb.WriteString("╸")
+	}
+	sb.WriteString("[-][" + mihomotui.ColorMuted + "]")
+	remaining := width - filled
+	if filled > 0 && filled < width {
+		remaining--
+	}
+	sb.WriteString(strings.Repeat("─", max(remaining, 0)))
+	sb.WriteString("[-]")
+	return sb.String()
 }
