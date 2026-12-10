@@ -1,6 +1,6 @@
 //go:build !windows
 
-package mihomotui
+package core
 
 import (
 	"os"

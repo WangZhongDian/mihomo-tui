@@ -1,4 +1,4 @@
-package ui
+package widget
 
 import (
 	"strings"
@@ -11,7 +11,7 @@ import (
 //
 // 宽度按字素计：每个块字符宽度恒为 1，因此不需要走 display.go 的
 // 宽度归一化流程（那是给 emoji/国旗准备的）。
-const sparklineBlocks = "▁▂▃▄▅▆▇█"
+const SparklineBlocks = "▁▂▃▄▅▆▇█"
 
 // RenderSparkline 把 samples 渲染成至多 width 个块字符的趋势图。
 // 只取最后 width 个采样点；width <= 0 或没有采样时返回空串。
@@ -30,7 +30,7 @@ func RenderSparkline(samples []float64, width int) string {
 		}
 	}
 
-	blocks := []rune(sparklineBlocks)
+	blocks := []rune(SparklineBlocks)
 	last := len(blocks) - 1
 	var sb strings.Builder
 	sb.Grow(len(samples) * 3)
@@ -51,27 +51,27 @@ func RenderSparkline(samples []float64, width int) string {
 	return sb.String()
 }
 
-// trafficRing 是固定容量的环形采样缓冲，用于流量趋势图。
+// TrafficRing 是固定容量的环形采样缓冲，用于流量趋势图。
 //
 // 只由单个 goroutine 写、由 UI 线程读，读写都通过 Snapshot 复制，
 // 因此不需要锁——但调用方必须保证写入只来自流量 goroutine。
-type trafficRing struct {
+type TrafficRing struct {
 	buf   []float64
 	size  int
 	count int
 	next  int
 }
 
-// newTrafficRing 创建容量为 size 的环形缓冲。
-func newTrafficRing(size int) *trafficRing {
+// NewTrafficRing 创建容量为 size 的环形缓冲。
+func NewTrafficRing(size int) *TrafficRing {
 	if size <= 0 {
 		size = 1
 	}
-	return &trafficRing{buf: make([]float64, size), size: size}
+	return &TrafficRing{buf: make([]float64, size), size: size}
 }
 
 // Push 写入一个采样点，超出容量时覆盖最旧的。
-func (r *trafficRing) Push(v float64) {
+func (r *TrafficRing) Push(v float64) {
 	if r == nil {
 		return
 	}
@@ -83,7 +83,7 @@ func (r *trafficRing) Push(v float64) {
 }
 
 // Snapshot 按"旧 → 新"顺序返回当前采样，调用方可以安全地持有该切片。
-func (r *trafficRing) Snapshot() []float64 {
+func (r *TrafficRing) Snapshot() []float64 {
 	if r == nil || r.count == 0 {
 		return nil
 	}

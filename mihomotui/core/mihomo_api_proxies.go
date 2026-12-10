@@ -1,4 +1,4 @@
-package mihomotui
+package core
 
 import (
 	"encoding/json"

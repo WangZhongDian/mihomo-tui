@@ -1,4 +1,4 @@
-package ui
+package view
 
 import (
 	"fmt"
@@ -6,7 +6,8 @@ import (
 	"time"
 
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/kit"
 )
 
 // NewResourcePage is the dedicated management page for downloadable runtime
@@ -29,8 +30,8 @@ func NewResourcePage(app *tview.Application) tview.Primitive {
 			app.SetFocus(target)
 		}
 	}
-	kernelBtn := tview.NewButton(" " + T("resources.kernel.tab") + " ").SetSelectedFunc(func() { show("kernel") })
-	externalBtn := tview.NewButton(" " + T("resources.external.tab") + " ").SetSelectedFunc(func() { show("external") })
+	kernelBtn := tview.NewButton(" " + kit.T("resources.kernel.tab") + " ").SetSelectedFunc(func() { show("kernel") })
+	externalBtn := tview.NewButton(" " + kit.T("resources.external.tab") + " ").SetSelectedFunc(func() { show("external") })
 	tabs := tview.NewFlex().AddItem(kernelBtn, 0, 1, true).AddItem(externalBtn, 0, 1, false)
 	return tview.NewFlex().SetDirection(tview.FlexRow).AddItem(tabs, 1, 0, true).AddItem(pages, 0, 1, true)
 }
@@ -38,13 +39,13 @@ func NewResourcePage(app *tview.Application) tview.Primitive {
 func newKernelResourceView(app *tview.Application) tview.Primitive {
 	modalHost := tview.NewPages()
 	table := tview.NewTable().SetSelectable(true, true).SetFixed(1, 0)
-	table.SetBorder(true).SetTitle(" " + T("resources.kernel.versions_title") + " ")
+	table.SetBorder(true).SetTitle(" " + kit.T("resources.kernel.versions_title") + " ")
 	meta := tview.NewTextView().SetDynamicColors(true)
 	status := tview.NewTextView().SetDynamicColors(true)
-	refresh := tview.NewButton(" " + T("resources.kernel.refresh_versions") + " ")
-	latest := tview.NewButton(" " + T("resources.kernel.update_latest") + " ")
-	manualImport := tview.NewButton(" " + T("resources.kernel.scan_manual") + " ")
-	var versions []mihomotui.MihomoVersionInfo
+	refresh := tview.NewButton(" " + kit.T("resources.kernel.refresh_versions") + " ")
+	latest := tview.NewButton(" " + kit.T("resources.kernel.update_latest") + " ")
+	manualImport := tview.NewButton(" " + kit.T("resources.kernel.scan_manual") + " ")
+	var versions []core.MihomoVersionInfo
 	var canManage bool
 	var manualPath string
 	busy := false
@@ -64,17 +65,17 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 	showManualHelp = func(version, downloadURL string, cause error) {
 		path := manualPath
 		if path == "" {
-			path = mihomotui.ManualMihomoImportPath()
+			path = core.ManualMihomoImportPath()
 		}
-		text := "[red::b]" + T("resources.kernel.operation_failed") + "[-]\n" + cause.Error() + "\n\n"
+		text := "[red::b]" + kit.T("resources.kernel.operation_failed") + "[-]\n" + cause.Error() + "\n\n"
 		if version != "" {
-			text += Tf("resources.kernel.target_version", map[string]any{"Version": version}) + "\n"
+			text += kit.Tf("resources.kernel.target_version", map[string]any{"Version": version}) + "\n"
 		}
 		if downloadURL != "" {
-			text += Tf("resources.kernel.manual_download_url", map[string]any{"URL": mihomotui.RedactURL(downloadURL)}) + "\n"
+			text += kit.Tf("resources.kernel.manual_download_url", map[string]any{"URL": core.RedactURL(downloadURL)}) + "\n"
 		}
-		text += Tf("resources.kernel.manual_help", map[string]any{"Path": path})
-		modal := tview.NewModal().SetText(text).AddButtons([]string{T("resources.scan_local"), T("common.close")})
+		text += kit.Tf("resources.kernel.manual_help", map[string]any{"Path": path})
+		modal := tview.NewModal().SetText(text).AddButtons([]string{kit.T("resources.scan_local"), kit.T("common.close")})
 		modal.SetDoneFunc(func(index int, _ string) {
 			modalHost.RemovePage("kernel-manual-help")
 			app.SetFocus(table)
@@ -83,18 +84,18 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 			}
 			busy = true
 			go func() {
-				client, err := mihomotui.GetIPCClient()
-				var imported *mihomotui.MihomoVersionInfo
+				client, err := core.GetIPCClient()
+				var imported *core.MihomoVersionInfo
 				if err == nil {
 					imported, err = client.IPCImportManualMihomo()
 				}
 				app.QueueUpdateDraw(func() {
 					busy = false
 					if err != nil {
-						setStatus(" [red]●[-] " + Tf("resources.kernel.scan_manual_failed", map[string]any{"Error": err.Error()}))
+						setStatus(" [red]●[-] " + kit.Tf("resources.kernel.scan_manual_failed", map[string]any{"Error": err.Error()}))
 						showManualHelp(version, downloadURL, err)
 					} else {
-						setStatus(" [green]●[-] " + Tf("resources.kernel.manual_imported", map[string]any{"Version": imported.Version}))
+						setStatus(" [green]●[-] " + kit.Tf("resources.kernel.manual_imported", map[string]any{"Version": imported.Version}))
 						load()
 					}
 				})
@@ -105,7 +106,7 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 		app.SetFocus(modal)
 	}
 
-	pollDownload := func(client *mihomotui.IPCClient, version string, row int, activate bool) {
+	pollDownload := func(client *core.IPCClient, version string, row int, activate bool) {
 		go func() {
 			var err error
 			for {
@@ -116,15 +117,15 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 					break
 				}
 				app.QueueUpdateDraw(func() {
-					text := "[yellow::b]" + Tf("resources.kernel.download_percent", map[string]any{"Percent": p.Percent}) + "[-]"
+					text := "[yellow::b]" + kit.Tf("resources.kernel.download_percent", map[string]any{"Percent": p.Percent}) + "[-]"
 					if p.TotalBytes <= 0 && p.DownloadedBytes > 0 {
-						text = "[yellow::b]" + Tf("resources.kernel.downloaded_size", map[string]any{"Size": mihomotui.FormatSize(p.DownloadedBytes)}) + "[-]"
+						text = "[yellow::b]" + kit.Tf("resources.kernel.downloaded_size", map[string]any{"Size": core.FormatSize(p.DownloadedBytes)}) + "[-]"
 					}
 					if p.Status == "extracting" {
-						text = "[yellow::b]" + T("resources.kernel.extracting") + "[-]"
+						text = "[yellow::b]" + kit.T("resources.kernel.extracting") + "[-]"
 					}
 					if p.Status == "done" {
-						text = "[green::b]" + T("resources.kernel.downloaded") + "[-]"
+						text = "[green::b]" + kit.T("resources.kernel.downloaded") + "[-]"
 					}
 					table.SetCell(row, 3, tview.NewTableCell(text))
 					setStatus(" [yellow]●[-] " + p.Message)
@@ -143,13 +144,13 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 			app.QueueUpdateDraw(func() {
 				busy = false
 				if err != nil {
-					setStatus(" [red]●[-] " + Tf("resources.operation_failed", map[string]any{"Error": err.Error()}))
+					setStatus(" [red]●[-] " + kit.Tf("resources.operation_failed", map[string]any{"Error": err.Error()}))
 					showManualHelp(version, assetURL(version), err)
 				} else if activate {
-					setStatus(" [green]●[-] " + Tf("resources.kernel.switched", map[string]any{"Version": version}))
+					setStatus(" [green]●[-] " + kit.Tf("resources.kernel.switched", map[string]any{"Version": version}))
 					load()
 				} else {
-					setStatus(" [green]●[-] " + Tf("resources.kernel.download_activate", map[string]any{"Version": version}))
+					setStatus(" [green]●[-] " + kit.Tf("resources.kernel.download_activate", map[string]any{"Version": version}))
 					load()
 				}
 			})
@@ -158,9 +159,11 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 
 	load = func() {
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() { setStatus(" [red]●[-] " + Tf("resources.ipc_failed", map[string]any{"Error": err.Error()})) })
+				app.QueueUpdateDraw(func() {
+					setStatus(" [red]●[-] " + kit.Tf("resources.ipc_failed", map[string]any{"Error": err.Error()}))
+				})
 				return
 			}
 			info, infoErr := client.IPCGetDaemonInfo()
@@ -173,42 +176,42 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 					manualImport.SetDisabled(!canManage)
 				}
 				table.Clear()
-				for col, text := range []string{T("resources.kernel.column.version"), T("resources.kernel.column.published"), T("resources.kernel.column.status"), T("resources.kernel.column.action"), T("common.delete")} {
+				for col, text := range []string{kit.T("resources.kernel.column.version"), kit.T("resources.kernel.column.published"), kit.T("resources.kernel.column.status"), kit.T("resources.kernel.column.action"), kit.T("common.delete")} {
 					table.SetCell(0, col, tview.NewTableCell("[::b]"+text).SetSelectable(false))
 				}
 				if err != nil {
-					setStatus(" [red]●[-] " + Tf("resources.kernel.read_failed", map[string]any{"Error": err.Error()}))
+					setStatus(" [red]●[-] " + kit.Tf("resources.kernel.read_failed", map[string]any{"Error": err.Error()}))
 					return
 				}
 				versions = result.Versions
 				manualPath = result.ManualImportPath
-				meta.SetText(Tf("resources.kernel.meta", map[string]any{"Source": result.Source, "CheckedAt": result.CheckedAt, "Path": manualPath, "LastError": func() string {
+				meta.SetText(kit.Tf("resources.kernel.meta", map[string]any{"Source": result.Source, "CheckedAt": result.CheckedAt, "Path": manualPath, "LastError": func() string {
 					if result.LastError != "" {
-						return "\n[yellow]" + T("resources.kernel.last_refresh_failed") + "[-]" + result.LastError
+						return "\n[yellow]" + kit.T("resources.kernel.last_refresh_failed") + "[-]" + result.LastError
 					}
 					return ""
 				}()}))
 				for i, v := range versions {
 					row := i + 1
-					state := T("resources.kernel.not_downloaded")
-					action := "[::b]" + T("resources.kernel.download")
+					state := kit.T("resources.kernel.not_downloaded")
+					action := "[::b]" + kit.T("resources.kernel.download")
 					remove := ""
 					if v.Active {
-						state = "[green]" + T("resources.kernel.in_use") + "[-]"
+						state = "[green]" + kit.T("resources.kernel.in_use") + "[-]"
 						action = "[gray]—[-]"
 					} else if v.Downloaded {
-						state = "[blue]" + T("resources.kernel.downloaded") + "[-]"
-						action = "[::b]" + T("resources.kernel.activate")
-						remove = "[red::b]" + T("common.delete") + "[-]"
+						state = "[blue]" + kit.T("resources.kernel.downloaded") + "[-]"
+						action = "[::b]" + kit.T("resources.kernel.activate")
+						remove = "[red::b]" + kit.T("common.delete") + "[-]"
 					}
 					if v.Prerelease {
-						state += " · " + T("resources.kernel.prerelease")
+						state += " · " + kit.T("resources.kernel.prerelease")
 					}
 					if v.Manual {
-						state += " · " + T("resources.kernel.manual")
+						state += " · " + kit.T("resources.kernel.manual")
 					}
 					if !canManage && !v.Active {
-						action = "[gray]" + T("resources.kernel.root_only") + "[-]"
+						action = "[gray]" + kit.T("resources.kernel.root_only") + "[-]"
 						remove = ""
 					}
 					table.SetCell(row, 0, tview.NewTableCell("v"+v.Version))
@@ -233,13 +236,13 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 			return
 		}
 		if !canManage {
-			setStatus(" [yellow]●[-] " + T("resources.kernel.view_only"))
+			setStatus(" [yellow]●[-] " + kit.T("resources.kernel.view_only"))
 			return
 		}
 		v := versions[row-1]
-		client, err := mihomotui.GetIPCClient()
+		client, err := core.GetIPCClient()
 		if err != nil {
-			setStatus(" [red]●[-] " + Tf("resources.ipc_failed", map[string]any{"Error": err.Error()}))
+			setStatus(" [red]●[-] " + kit.Tf("resources.ipc_failed", map[string]any{"Error": err.Error()}))
 			return
 		}
 		switch col {
@@ -254,18 +257,18 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 					app.QueueUpdateDraw(func() {
 						busy = false
 						if err != nil {
-							setStatus(" [red]●[-] " + Tf("resources.kernel.activate_failed", map[string]any{"Error": err.Error()}))
+							setStatus(" [red]●[-] " + kit.Tf("resources.kernel.activate_failed", map[string]any{"Error": err.Error()}))
 						} else {
-							setStatus(" [green]●[-] " + Tf("resources.kernel.switched", map[string]any{"Version": v.Version}))
+							setStatus(" [green]●[-] " + kit.Tf("resources.kernel.switched", map[string]any{"Version": v.Version}))
 						}
 						load()
 					})
 				}()
 			} else {
-				table.SetCell(row, 3, tview.NewTableCell("[yellow::b]"+Tf("resources.kernel.download_percent", map[string]any{"Percent": 0})+"[-]"))
+				table.SetCell(row, 3, tview.NewTableCell("[yellow::b]"+kit.Tf("resources.kernel.download_percent", map[string]any{"Percent": 0})+"[-]"))
 				if err := client.IPCDownloadMihomoVersion(v.Version); err != nil {
 					busy = false
-					setStatus(" [red]●[-] " + Tf("resources.kernel.download_failed", map[string]any{"Error": err.Error()}))
+					setStatus(" [red]●[-] " + kit.Tf("resources.kernel.download_failed", map[string]any{"Error": err.Error()}))
 					showManualHelp(v.Version, v.AssetURL, err)
 					return
 				}
@@ -275,7 +278,7 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 			if !v.Downloaded || v.Active {
 				return
 			}
-			confirm := tview.NewModal().SetText(Tf("resources.kernel.delete_confirm", map[string]any{"Version": v.Version})).AddButtons([]string{T("common.delete"), T("common.cancel")})
+			confirm := tview.NewModal().SetText(kit.Tf("resources.kernel.delete_confirm", map[string]any{"Version": v.Version})).AddButtons([]string{kit.T("common.delete"), kit.T("common.cancel")})
 			confirm.SetDoneFunc(func(i int, _ string) {
 				modalHost.RemovePage("kernel-delete-confirm")
 				app.SetFocus(table)
@@ -288,9 +291,9 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 					app.QueueUpdateDraw(func() {
 						busy = false
 						if err != nil {
-							setStatus(" [red]●[-] " + Tf("resources.delete_failed", map[string]any{"Error": err.Error()}))
+							setStatus(" [red]●[-] " + kit.Tf("resources.delete_failed", map[string]any{"Error": err.Error()}))
 						} else {
-							setStatus(" [green]●[-] " + Tf("resources.kernel.deleted", map[string]any{"Version": v.Version}))
+							setStatus(" [green]●[-] " + kit.Tf("resources.kernel.deleted", map[string]any{"Version": v.Version}))
 						}
 						load()
 					})
@@ -308,14 +311,14 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 		}
 		busy = true
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err == nil {
 				_, err = client.IPCRefreshMihomoVersions()
 			}
 			app.QueueUpdateDraw(func() {
 				busy = false
 				if err != nil {
-					setStatus(" [red]●[-] " + Tf("resources.refresh_failed", map[string]any{"Error": err.Error()}))
+					setStatus(" [red]●[-] " + kit.Tf("resources.refresh_failed", map[string]any{"Error": err.Error()}))
 					showManualHelp("", "", err)
 				}
 				load()
@@ -333,10 +336,10 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 				return
 			}
 		}
-		setStatus(" [yellow]●[-] " + T("resources.kernel.refresh_first"))
+		setStatus(" [yellow]●[-] " + kit.T("resources.kernel.refresh_first"))
 	})
 	manualImport.SetSelectedFunc(func() {
-		showManualHelp("", "", fmt.Errorf("%s", T("resources.kernel.manual_scan_hint")))
+		showManualHelp("", "", fmt.Errorf("%s", kit.T("resources.kernel.manual_scan_hint")))
 	})
 	buttons := tview.NewFlex().AddItem(refresh, 0, 1, true).AddItem(latest, 0, 1, false).AddItem(manualImport, 0, 1, false)
 	root := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(meta, 3, 0, false).AddItem(table, 0, 1, true).AddItem(status, 1, 0, false).AddItem(buttons, 1, 0, false)
@@ -353,9 +356,9 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 	// Each resource therefore uses a compact card: status, full-width URL, then
 	// a separate action row. The URL field always owns an entire line.
 	content := tview.NewFlex().SetDirection(tview.FlexRow)
-	content.SetBorder(true).SetTitle(" " + T("resources.external.tab") + " ")
+	content.SetBorder(true).SetTitle(" " + kit.T("resources.external.tab") + " ")
 	status := tview.NewTextView().SetDynamicColors(true)
-	refresh := tview.NewButton(" " + T("resources.external.refresh_status") + " ")
+	refresh := tview.NewButton(" " + kit.T("resources.external.refresh_status") + " ")
 	inputs := map[string]*tview.InputField{}
 	stateViews := map[string]*tview.TextView{}
 	pathViews := map[string]*tview.TextView{}
@@ -363,7 +366,7 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 	updateButtons := map[string]*tview.Button{}
 	scanButtons := map[string]*tview.Button{}
 	resetButtons := map[string]*tview.Button{}
-	resources := map[string]mihomotui.ExternalResourceInfo{}
+	resources := map[string]core.ExternalResourceInfo{}
 	// dirtyURLs preserves a user edit across background status refreshes.  It
 	// must not rely on HasFocus(): the first URL field intentionally receives
 	// focus when the page opens, and using HasFocus previously skipped the first
@@ -381,16 +384,16 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 		}
 		stateViews[key] = tview.NewTextView().SetDynamicColors(true).SetWrap(false)
 		pathViews[key] = tview.NewTextView().SetDynamicColors(true).SetWrap(true)
-		inputs[key] = tview.NewInputField().SetLabel(T("resources.external.download_url") + ": ").SetFieldWidth(0)
+		inputs[key] = tview.NewInputField().SetLabel(kit.T("resources.external.download_url") + ": ").SetFieldWidth(0)
 		inputs[key].SetChangedFunc(func(_ string) {
 			if !syncingURLs {
 				dirtyURLs[key] = true
 			}
 		})
-		saveButtons[key] = tview.NewButton(" " + T("resources.external.save_url") + " ")
-		updateButtons[key] = tview.NewButton(" " + T("resources.external.force_update") + " ")
-		scanButtons[key] = tview.NewButton(" " + T("resources.scan_local") + " ")
-		resetButtons[key] = tview.NewButton(" " + T("resources.external.restore_url") + " ")
+		saveButtons[key] = tview.NewButton(" " + kit.T("resources.external.save_url") + " ")
+		updateButtons[key] = tview.NewButton(" " + kit.T("resources.external.force_update") + " ")
+		scanButtons[key] = tview.NewButton(" " + kit.T("resources.scan_local") + " ")
+		resetButtons[key] = tview.NewButton(" " + kit.T("resources.external.restore_url") + " ")
 
 		header := tview.NewTextView().SetDynamicColors(true).SetText("[::b]" + name + "[-]  ")
 		header.SetBorderPadding(0, 0, 1, 0)
@@ -425,11 +428,11 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 		if !ok {
 			return
 		}
-		text := "[red::b]" + Tf("resources.external.validation_failed", map[string]any{"Name": info.Name}) + "[-]\n" + cause.Error() + "\n\n"
-		text += Tf("resources.external.download_address", map[string]any{"URL": mihomotui.RedactURL(info.URL)}) + "\n"
-		text += Tf("resources.external.manual_download", map[string]any{"Name": info.Name, "Path": info.Path}) + "\n\n"
-		text += Tf("resources.external.manual_requirements", map[string]any{"Filename": filepath.Base(info.Path)})
-		modal := tview.NewModal().SetText(text).AddButtons([]string{T("resources.scan_local"), T("common.close")})
+		text := "[red::b]" + kit.Tf("resources.external.validation_failed", map[string]any{"Name": info.Name}) + "[-]\n" + cause.Error() + "\n\n"
+		text += kit.Tf("resources.external.download_address", map[string]any{"URL": core.RedactURL(info.URL)}) + "\n"
+		text += kit.Tf("resources.external.manual_download", map[string]any{"Name": info.Name, "Path": info.Path}) + "\n\n"
+		text += kit.Tf("resources.external.manual_requirements", map[string]any{"Filename": filepath.Base(info.Path)})
+		modal := tview.NewModal().SetText(text).AddButtons([]string{kit.T("resources.scan_local"), kit.T("common.close")})
 		modal.SetDoneFunc(func(index int, _ string) {
 			modalHost.RemovePage("external-manual-help")
 			app.SetFocus(inputs[key])
@@ -438,17 +441,17 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 			}
 			busy[key] = true
 			go func() {
-				client, err := mihomotui.GetIPCClient()
+				client, err := core.GetIPCClient()
 				if err == nil {
 					_, err = client.IPCScanExternalResource(key)
 				}
 				app.QueueUpdateDraw(func() {
 					busy[key] = false
 					if err != nil {
-						status.SetText(" [red]●[-] " + Tf("resources.external.scan_failed", map[string]any{"Error": err.Error()}))
+						status.SetText(" [red]●[-] " + kit.Tf("resources.external.scan_failed", map[string]any{"Error": err.Error()}))
 						showManualHelp(key, err)
 					} else {
-						status.SetText(" [green]●[-] " + Tf("resources.external.manual_recognized", map[string]any{"Name": info.Name}))
+						status.SetText(" [green]●[-] " + kit.Tf("resources.external.manual_recognized", map[string]any{"Name": info.Name}))
 						load()
 					}
 				})
@@ -461,10 +464,10 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 
 	load = func() {
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err != nil {
 				app.QueueUpdateDraw(func() {
-					status.SetText(" [red]●[-] " + Tf("resources.ipc_failed", map[string]any{"Error": err.Error()}))
+					status.SetText(" [red]●[-] " + kit.Tf("resources.ipc_failed", map[string]any{"Error": err.Error()}))
 				})
 				return
 			}
@@ -479,29 +482,29 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 					resetButtons[key].SetDisabled(!canManage || busy[key])
 				}
 				if listErr != nil {
-					status.SetText(" [red]●[-] " + Tf("resources.external.read_failed", map[string]any{"Error": listErr.Error()}))
+					status.SetText(" [red]●[-] " + kit.Tf("resources.external.read_failed", map[string]any{"Error": listErr.Error()}))
 					return
 				}
-				resources = map[string]mihomotui.ExternalResourceInfo{}
+				resources = map[string]core.ExternalResourceInfo{}
 				for _, resource := range list {
 					resources[resource.Key] = resource
-					state := "[red]" + T("resources.external.missing") + "[-]"
+					state := "[red]" + kit.T("resources.external.missing") + "[-]"
 					if resource.Valid {
-						state = "[green]" + T("resources.external.available") + "[-] " + mihomotui.FormatSize(resource.Size)
+						state = "[green]" + kit.T("resources.external.available") + "[-] " + core.FormatSize(resource.Size)
 					} else if resource.Exists {
-						state = "[yellow]" + T("resources.external.invalid") + "[-]"
+						state = "[yellow]" + kit.T("resources.external.invalid") + "[-]"
 					}
 					if !resource.ModTime.IsZero() {
-						state += "  [gray]" + T("resources.external.last_updated") + "[-]" + resource.ModTime.Local().Format("2006-01-02 15:04:05")
+						state += "  [gray]" + kit.T("resources.external.last_updated") + "[-]" + resource.ModTime.Local().Format("2006-01-02 15:04:05")
 					}
 					if resource.LastError != "" {
-						state += "\n[yellow]" + T("resources.external.last_issue") + "[-]" + resource.LastError
+						state += "\n[yellow]" + kit.T("resources.external.last_issue") + "[-]" + resource.LastError
 					}
 					if view := stateViews[resource.Key]; view != nil {
 						view.SetText(state)
 					}
 					if view := pathViews[resource.Key]; view != nil {
-						view.SetText("[gray]" + T("resources.external.local_path") + "[-]" + resource.Path)
+						view.SetText("[gray]" + kit.T("resources.external.local_path") + "[-]" + resource.Path)
 					}
 					// Always hydrate a clean input, including the initially focused
 					// GeoIP field. Only retain text when the user has an unsaved edit.
@@ -524,16 +527,16 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 			busy[key] = true
 			value := inputs[key].GetText()
 			go func() {
-				client, err := mihomotui.GetIPCClient()
+				client, err := core.GetIPCClient()
 				if err == nil {
 					err = client.IPCSetExternalResourceURL(key, value)
 				}
 				app.QueueUpdateDraw(func() {
 					busy[key] = false
 					if err != nil {
-						status.SetText(" [red]●[-] " + Tf("resources.external.save_failed", map[string]any{"Error": err.Error()}))
+						status.SetText(" [red]●[-] " + kit.Tf("resources.external.save_failed", map[string]any{"Error": err.Error()}))
 					} else {
-						status.SetText(" [green]●[-] " + T("resources.external.saved"))
+						status.SetText(" [green]●[-] " + kit.T("resources.external.saved"))
 					}
 					load()
 				})
@@ -544,41 +547,41 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 				return
 			}
 			busy[key] = true
-			status.SetText(" [yellow]●[-] " + Tf("resources.external.updating", map[string]any{"Name": key}))
+			status.SetText(" [yellow]●[-] " + kit.Tf("resources.external.updating", map[string]any{"Name": key}))
 			go func() {
-				client, err := mihomotui.GetIPCClient()
+				client, err := core.GetIPCClient()
 				if err == nil {
 					_, err = client.IPCUpdateExternalResource(key)
 				}
 				app.QueueUpdateDraw(func() {
 					busy[key] = false
 					if err != nil {
-						status.SetText(" [red]●[-] " + Tf("resources.external.update_failed", map[string]any{"Error": err.Error()}))
+						status.SetText(" [red]●[-] " + kit.Tf("resources.external.update_failed", map[string]any{"Error": err.Error()}))
 						load()
 						showManualHelp(key, err)
 						return
 					}
-					status.SetText(" [green]●[-] " + T("resources.external.updated"))
+					status.SetText(" [green]●[-] " + kit.T("resources.external.updated"))
 					load()
 				})
 			}()
 		})
 		scanButtons[key].SetSelectedFunc(func() {
-			showManualHelp(key, fmt.Errorf("%s", T("resources.external.manual_scan_hint")))
+			showManualHelp(key, fmt.Errorf("%s", kit.T("resources.external.manual_scan_hint")))
 		})
 		resetButtons[key].SetSelectedFunc(func() {
 			if !canManage || busy[key] {
 				return
 			}
-			defaultURL := mihomotui.DefaultGeoIPDownloadURL
+			defaultURL := core.DefaultGeoIPDownloadURL
 			resourceName := "GeoIP"
 			if key == "geosite" {
-				defaultURL = mihomotui.DefaultGeoSiteDownloadURL
+				defaultURL = core.DefaultGeoSiteDownloadURL
 				resourceName = "GeoSite"
 			}
 			confirm := tview.NewModal().
-				SetText(Tf("resources.external.restore_confirm", map[string]any{"Name": resourceName})).
-				AddButtons([]string{T("resources.external.restore_default"), T("common.cancel")})
+				SetText(kit.Tf("resources.external.restore_confirm", map[string]any{"Name": resourceName})).
+				AddButtons([]string{kit.T("resources.external.restore_default"), kit.T("common.cancel")})
 			confirm.SetDoneFunc(func(index int, _ string) {
 				modalHost.RemovePage("external-reset-url-confirm")
 				app.SetFocus(inputs[key])
@@ -587,20 +590,20 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 				}
 				busy[key] = true
 				go func() {
-					client, err := mihomotui.GetIPCClient()
+					client, err := core.GetIPCClient()
 					if err == nil {
 						err = client.IPCSetExternalResourceURL(key, defaultURL)
 					}
 					app.QueueUpdateDraw(func() {
 						busy[key] = false
 						if err != nil {
-							status.SetText(" [red]●[-] " + Tf("resources.external.restore_failed", map[string]any{"Error": err.Error()}))
+							status.SetText(" [red]●[-] " + kit.Tf("resources.external.restore_failed", map[string]any{"Error": err.Error()}))
 						} else {
 							dirtyURLs[key] = false
 							syncingURLs = true
 							inputs[key].SetText(defaultURL)
 							syncingURLs = false
-							status.SetText(" [green]●[-] " + Tf("resources.external.restored", map[string]any{"Name": resourceName}))
+							status.SetText(" [green]●[-] " + kit.Tf("resources.external.restored", map[string]any{"Name": resourceName}))
 						}
 						load()
 					})

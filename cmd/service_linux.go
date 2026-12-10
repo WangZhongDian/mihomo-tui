@@ -13,7 +13,7 @@ import (
 	"strings"
 	"text/template"
 
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
 )
 
 // installBinaryAtomically replaces target without truncating its current inode.
@@ -84,22 +84,22 @@ func InstallServiceWithKernelHint(kernelHint string) error {
 	}
 
 	// 2. 在 stop 之前快照内核是否在跑（服务停后内核会被 cgroup 一并杀掉）。
-	kernelWasRunning := mihomotui.ResolveKernelWasRunning(kernelHint)
+	kernelWasRunning := core.ResolveKernelWasRunning(kernelHint)
 	if kernelWasRunning {
-		mihomotui.Infof("安装前检测到 mihomo 内核正在运行，完成后将尝试恢复")
+		core.Infof("安装前检测到 mihomo 内核正在运行，完成后将尝试恢复")
 		fmt.Println(">>> 安装前 mihomo 内核处于运行状态，完成后将自动恢复启动")
 	}
 
 	// 3. 若服务正在运行，先停止内核与 TUN 路由（保留用户 shell 中的系统代理注入）
 	if output, _ := exec.Command("systemctl", "is-active", "mihomo-tui").CombinedOutput(); strings.TrimSpace(string(output)) == "active" {
-		mihomotui.Infof("检测到服务正在运行，先停止...")
+		core.Infof("检测到服务正在运行，先停止...")
 		if output, err := exec.Command("systemctl", "stop", "mihomo-tui").CombinedOutput(); err != nil {
 			return fmt.Errorf("停止现有服务失败: %w, 输出: %s", err, string(output))
 		}
-		mihomotui.Infof("已停止现有服务")
+		core.Infof("已停止现有服务")
 		// 兜底清理 TUN 规则（ExecStop 可能未触发）。
 		// 注意：这里刻意不清理系统代理环境变量——升级会把用户的系统代理抹掉。
-		mihomotui.CleanupTUNRoutingOnly()
+		core.CleanupTUNRoutingOnly()
 	}
 
 	// 4. 确保 root daemon 的 IPC 授权组存在：mihomo-tui 仅允许读取状态，
@@ -133,7 +133,7 @@ func InstallServiceWithKernelHint(kernelHint string) error {
 		if err := installBinaryAtomically(execPath, targetPath); err != nil {
 			return fmt.Errorf("复制可执行文件到 %s 失败: %w", targetPath, err)
 		}
-		mihomotui.Infof("已原子替换可执行文件: %s", targetPath)
+		core.Infof("已原子替换可执行文件: %s", targetPath)
 	}
 
 	// 7. 以 root 用户运行服务
@@ -162,31 +162,31 @@ func InstallServiceWithKernelHint(kernelHint string) error {
 	if err := tmpl.Execute(f, data); err != nil {
 		return fmt.Errorf("渲染服务模板失败: %w", err)
 	}
-	mihomotui.Infof("已写入服务文件: %s", unitPath)
+	core.Infof("已写入服务文件: %s", unitPath)
 
 	// 9. daemon-reload
 	if output, err := exec.Command("systemctl", "daemon-reload").CombinedOutput(); err != nil {
 		return fmt.Errorf("systemctl daemon-reload 失败: %w, 输出: %s", err, string(output))
 	}
-	mihomotui.Infof("已执行 systemctl daemon-reload")
+	core.Infof("已执行 systemctl daemon-reload")
 
 	// 10. enable 服务
 	if output, err := exec.Command("systemctl", "enable", "mihomo-tui").CombinedOutput(); err != nil {
 		return fmt.Errorf("systemctl enable 失败: %w, 输出: %s", err, string(output))
 	}
-	mihomotui.Infof("已执行 systemctl enable mihomo-tui")
+	core.Infof("已执行 systemctl enable mihomo-tui")
 
 	// 11. 启动服务
 	if output, err := exec.Command("systemctl", "start", "mihomo-tui").CombinedOutput(); err != nil {
 		return fmt.Errorf("启动服务失败: %w, 输出: %s", err, string(output))
 	}
-	mihomotui.Infof("已执行 systemctl start mihomo-tui")
+	core.Infof("已执行 systemctl start mihomo-tui")
 
 	// 12. 若安装前内核在跑，等待 daemon 就绪后恢复启动内核。
 	// 恢复失败不使安装整体失败：服务已可用，用户可稍后手动启动内核。
 	if kernelWasRunning {
-		if err := mihomotui.RestoreKernelIfNeeded(true); err != nil {
-			mihomotui.Warnf("恢复 mihomo 内核失败: %v", err)
+		if err := core.RestoreKernelIfNeeded(true); err != nil {
+			core.Warnf("恢复 mihomo 内核失败: %v", err)
 			fmt.Printf("⚠️  服务已安装，但恢复 mihomo 内核失败: %v\n", err)
 			fmt.Println("   请在 TUI 中手动启动内核，或检查配置/日志")
 		} else {
@@ -224,7 +224,7 @@ func ensureIPCAuthorizationGroups() error {
 			}
 			return fmt.Errorf("创建 IPC 授权组 %s 失败: %w, 输出: %s", groupName, err, string(output))
 		}
-		mihomotui.Infof("已创建 IPC 授权组: %s", groupName)
+		core.Infof("已创建 IPC 授权组: %s", groupName)
 	}
 	return nil
 }
@@ -258,7 +258,7 @@ func addIPCUserToGroups(userName string, groups ...string) error {
 	if err := verifyIPCGroupMembership(userName, groups...); err != nil {
 		return err
 	}
-	mihomotui.Infof("已授予 IPC 权限: user=%s groups=%s", userName, strings.Join(groups, ","))
+	core.Infof("已授予 IPC 权限: user=%s groups=%s", userName, strings.Join(groups, ","))
 	return nil
 }
 
@@ -307,22 +307,22 @@ func UninstallService() error {
 
 	// 2. 若服务正在运行，先停止并清理环境
 	if output, _ := exec.Command("systemctl", "is-active", "mihomo-tui").CombinedOutput(); strings.TrimSpace(string(output)) == "active" {
-		mihomotui.Infof("检测到服务正在运行，先停止...")
+		core.Infof("检测到服务正在运行，先停止...")
 		if output, err := exec.Command("systemctl", "stop", "mihomo-tui").CombinedOutput(); err != nil {
 			return fmt.Errorf("停止服务失败: %w, 输出: %s", err, string(output))
 		}
-		mihomotui.Infof("已停止服务")
+		core.Infof("已停止服务")
 	}
 	// 手动清理环境（systemd stop 已触发 ExecStop 的 TUN 清理，这里补做一次兜底）。
 	// 卸载是显式移除产品的动作，因此连同用户 shell 中的系统代理注入一起清理。
-	mihomotui.CleanupEnvironment()
+	core.CleanupEnvironment()
 
 	// 3. disable 服务
 	if _, err := os.Stat(unitPath); err == nil {
 		if output, err := exec.Command("systemctl", "disable", "mihomo-tui").CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl disable 失败: %w, 输出: %s", err, string(output))
 		}
-		mihomotui.Infof("已执行 systemctl disable mihomo-tui")
+		core.Infof("已执行 systemctl disable mihomo-tui")
 	}
 
 	// 4. 删除服务文件
@@ -330,7 +330,7 @@ func UninstallService() error {
 		if err := os.Remove(unitPath); err != nil {
 			return fmt.Errorf("删除服务文件 %s 失败: %w", unitPath, err)
 		}
-		mihomotui.Infof("已删除服务文件: %s", unitPath)
+		core.Infof("已删除服务文件: %s", unitPath)
 	}
 
 	// 5. 删除可执行文件
@@ -338,14 +338,14 @@ func UninstallService() error {
 		if err := os.Remove(binPath); err != nil {
 			return fmt.Errorf("删除可执行文件 %s 失败: %w", binPath, err)
 		}
-		mihomotui.Infof("已删除可执行文件: %s", binPath)
+		core.Infof("已删除可执行文件: %s", binPath)
 	}
 
 	// 6. daemon-reload
 	if output, err := exec.Command("systemctl", "daemon-reload").CombinedOutput(); err != nil {
 		return fmt.Errorf("systemctl daemon-reload 失败: %w, 输出: %s", err, string(output))
 	}
-	mihomotui.Infof("已执行 systemctl daemon-reload")
+	core.Infof("已执行 systemctl daemon-reload")
 
 	fmt.Println("✅ mihomo-tui 系统服务已卸载")
 	return nil

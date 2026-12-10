@@ -1,4 +1,4 @@
-package ui
+package view
 
 import (
 	"context"
@@ -9,7 +9,8 @@ import (
 	"time"
 
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/widget"
 )
 
 // runNow 是同步执行的 UI 队列，用于替代 app.QueueUpdateDraw。
@@ -18,8 +19,8 @@ func runNow(fn func()) { fn() }
 // newTrafficState 构造一份可复用的流量流状态。
 func newTrafficState() *trafficStreamState {
 	return &trafficStreamState{
-		upRing:   newTrafficRing(trafficSparklineSamples),
-		downRing: newTrafficRing(trafficSparklineSamples),
+		upRing:   widget.NewTrafficRing(trafficSparklineSamples),
+		downRing: widget.NewTrafficRing(trafficSparklineSamples),
 	}
 }
 
@@ -45,14 +46,14 @@ func TestConsumeTrafficStreamAccumulatesAndPushesSamples(t *testing.T) {
 	}))
 	defer server.Close()
 
-	prev := mihomotui.GlobalConfig()
-	t.Cleanup(func() { mihomotui.SetGlobalConfig(*prev) })
+	prev := core.GlobalConfig()
+	t.Cleanup(func() { core.SetGlobalConfig(*prev) })
 	cfg := prev.Clone()
 	cfg.Mihomo.ExternalController = strings.TrimPrefix(server.URL, "http://")
 	cfg.Mihomo.Secret = ""
-	mihomotui.SetGlobalConfig(cfg)
-	mihomotui.ResetMihomoAPI()
-	t.Cleanup(mihomotui.ResetMihomoAPI)
+	core.SetGlobalConfig(cfg)
+	core.ResetMihomoAPI()
+	t.Cleanup(core.ResetMihomoAPI)
 
 	statsCard := tview.NewTextView().SetDynamicColors(true)
 	state := newTrafficState()
@@ -86,14 +87,14 @@ func TestConsumeTrafficStreamUsesAuthoritativeTotals(t *testing.T) {
 	}))
 	defer server.Close()
 
-	prev := mihomotui.GlobalConfig()
-	t.Cleanup(func() { mihomotui.SetGlobalConfig(*prev) })
+	prev := core.GlobalConfig()
+	t.Cleanup(func() { core.SetGlobalConfig(*prev) })
 	cfg := prev.Clone()
 	cfg.Mihomo.ExternalController = strings.TrimPrefix(server.URL, "http://")
 	cfg.Mihomo.Secret = ""
-	mihomotui.SetGlobalConfig(cfg)
-	mihomotui.ResetMihomoAPI()
-	t.Cleanup(mihomotui.ResetMihomoAPI)
+	core.SetGlobalConfig(cfg)
+	core.ResetMihomoAPI()
+	t.Cleanup(core.ResetMihomoAPI)
 
 	statsCard := tview.NewTextView().SetDynamicColors(true)
 	_, _ = consumeTrafficStream(context.Background(), runNow, statsCard, newTrafficState())
@@ -121,14 +122,14 @@ func TestConsumeTrafficStreamStopsOnCancel(t *testing.T) {
 	defer server.Close()
 	defer close(release)
 
-	prev := mihomotui.GlobalConfig()
-	t.Cleanup(func() { mihomotui.SetGlobalConfig(*prev) })
+	prev := core.GlobalConfig()
+	t.Cleanup(func() { core.SetGlobalConfig(*prev) })
 	cfg := prev.Clone()
 	cfg.Mihomo.ExternalController = strings.TrimPrefix(server.URL, "http://")
 	cfg.Mihomo.Secret = ""
-	mihomotui.SetGlobalConfig(cfg)
-	mihomotui.ResetMihomoAPI()
-	t.Cleanup(mihomotui.ResetMihomoAPI)
+	core.SetGlobalConfig(cfg)
+	core.ResetMihomoAPI()
+	t.Cleanup(core.ResetMihomoAPI)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -155,14 +156,14 @@ func TestConsumeTrafficStreamReportsNonOKStatus(t *testing.T) {
 	}))
 	defer server.Close()
 
-	prev := mihomotui.GlobalConfig()
-	t.Cleanup(func() { mihomotui.SetGlobalConfig(*prev) })
+	prev := core.GlobalConfig()
+	t.Cleanup(func() { core.SetGlobalConfig(*prev) })
 	cfg := prev.Clone()
 	cfg.Mihomo.ExternalController = strings.TrimPrefix(server.URL, "http://")
 	cfg.Mihomo.Secret = ""
-	mihomotui.SetGlobalConfig(cfg)
-	mihomotui.ResetMihomoAPI()
-	t.Cleanup(mihomotui.ResetMihomoAPI)
+	core.SetGlobalConfig(cfg)
+	core.ResetMihomoAPI()
+	t.Cleanup(core.ResetMihomoAPI)
 
 	received, err := consumeTrafficStream(context.Background(), runNow, tview.NewTextView(), newTrafficState())
 	if err == nil {
@@ -192,13 +193,13 @@ func TestTrafficReconnectBackoffIsBounded(t *testing.T) {
 
 // 未配置 external-controller 时必须快速失败并说明原因，而不是挂住。
 func TestConsumeTrafficStreamFailsWithoutController(t *testing.T) {
-	prev := mihomotui.GlobalConfig()
-	t.Cleanup(func() { mihomotui.SetGlobalConfig(*prev) })
+	prev := core.GlobalConfig()
+	t.Cleanup(func() { core.SetGlobalConfig(*prev) })
 	cfg := prev.Clone()
 	cfg.Mihomo.ExternalController = ""
-	mihomotui.SetGlobalConfig(cfg)
-	mihomotui.ResetMihomoAPI()
-	t.Cleanup(mihomotui.ResetMihomoAPI)
+	core.SetGlobalConfig(cfg)
+	core.ResetMihomoAPI()
+	t.Cleanup(core.ResetMihomoAPI)
 
 	received, err := consumeTrafficStream(context.Background(), runNow, tview.NewTextView(), newTrafficState())
 	if err == nil {

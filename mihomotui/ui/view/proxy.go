@@ -1,4 +1,4 @@
-package ui
+package view
 
 import (
 	"fmt"
@@ -10,7 +10,9 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 	"github.com/rivo/uniseg"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/kit"
+	"mihomotui/mihomotui/ui/widget"
 )
 
 // NewProxyPage 创建代理页面。
@@ -42,20 +44,20 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 
 	// 与 mihomo 配置和 provider 健康检查使用同一测试地址。此前此页面
 	// 硬编码 gstatic，在部分网络和新版内核下会导致测速失败而代理仍可用。
-	testURL := mihomotui.GlobalConfig().Mihomo.TestURL
+	testURL := core.GlobalConfig().Mihomo.TestURL
 	if testURL == "" {
 		testURL = "http://cp.cloudflare.com/generate_204"
 	}
 
 	// 顶部工具栏：代理组下拉框 + 测试延迟 + 刷新
 	groupDropdown := tview.NewDropDown().
-		SetLabel(" " + T("proxy.group")).
+		SetLabel(" " + kit.T("proxy.group")).
 		SetFieldBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 
-	testBtn := tview.NewButton(" " + T("proxy.test_delay") + " ")
+	testBtn := tview.NewButton(" " + kit.T("proxy.test_delay") + " ")
 	testBtn.SetBorder(false)
 
-	refreshBtn := tview.NewButton(" " + T("common.refresh") + " ")
+	refreshBtn := tview.NewButton(" " + kit.T("common.refresh") + " ")
 	refreshBtn.SetBorder(false)
 
 	toolbar := tview.NewFlex().
@@ -88,7 +90,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 
 	// 滚动区：卡片列表 + 右侧单独占一列的滑动条。
 	// 滑动条独立成列而不是画在内容里，卡片宽度计算就不必为它让位。
-	scrollList := newScrollBar(
+	scrollList := widget.NewScrollBar(
 		func() (total, top, height int) {
 			return state.totalRows(cardsPerRow), state.scrollTop, visibleRows
 		},
@@ -128,7 +130,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 			pageInfo.SetText("")
 			empty := tview.NewTextView().
 				SetTextAlign(tview.AlignCenter).
-				SetText("\n" + T("proxy.empty"))
+				SetText("\n" + kit.T("proxy.empty"))
 			nodesFlex.AddItem(empty, 0, 1, false)
 			return
 		}
@@ -192,7 +194,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 		opts := make([]string, len(state.groups))
 		for i, g := range state.groups {
 			// 策略组名同样可能含国旗/方括号，按显示宽度归一化。
-			opts[i] = SanitizeDisplayText(g.Name)
+			opts[i] = kit.SanitizeDisplayText(g.Name)
 		}
 		index := indexOfGroup(state.groups, state.groupName)
 		if index < 0 {
@@ -221,16 +223,16 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 			defer loading.Store(false)
 			// 先从 daemon 状态同步实际运行内核版本，再访问 mihomo REST API。
 			// 这覆盖服务在 TUI 打开期间被 systemd 重启或切换版本的情况。
-			if client, err := mihomotui.GetIPCClient(); err == nil {
+			if client, err := core.GetIPCClient(); err == nil {
 				_, _ = client.IPCGetMihomoStatus()
 			}
-			api, err := mihomotui.GetMihomoAPI()
+			api, err := core.GetMihomoAPI()
 			if err != nil {
 				return
 			}
 			groups, err := api.GetProxyGroups()
 			if err != nil {
-				mihomotui.Warnf("获取代理组失败: %v", err)
+				core.Warnf("获取代理组失败: %v", err)
 				return
 			}
 			app.QueueUpdateDraw(func() {
@@ -260,12 +262,12 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 		render(false)
 
 		go func() {
-			api, err := mihomotui.GetMihomoAPI()
+			api, err := core.GetMihomoAPI()
 			if err != nil {
 				return
 			}
 			if err := api.SelectProxy(groupName, nodeName); err != nil {
-				mihomotui.Warnf("选择代理失败: %v", err)
+				core.Warnf("选择代理失败: %v", err)
 				// 回滚到操作前的选中节点，界面不能停留在未生效的状态。
 				app.QueueUpdateDraw(func() {
 					state.applySelection(groupName, prev)
@@ -282,19 +284,19 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 			return // 批量测速进行中，忽略单节点测试，避免结果互相覆盖
 		}
 		nodeTests.Add(1)
-		if state.setNodeDelay(groupName, nodeName, mihomotui.DelayTesting) {
+		if state.setNodeDelay(groupName, nodeName, core.DelayTesting) {
 			render(false)
 		}
 		go func() {
 			// 计数必须在协程结束时释放，否则启动瞬间就会被减回去。
 			defer nodeTests.Add(-1)
-			delay := mihomotui.DelayTimeout
-			api, err := mihomotui.GetMihomoAPI()
+			delay := core.DelayTimeout
+			api, err := core.GetMihomoAPI()
 			if err == nil {
 				d, derr := api.TestProxyDelayValue(nodeName, testURL, 5000)
 				switch {
 				case derr != nil, d == 0:
-					delay = mihomotui.DelayTimeout
+					delay = core.DelayTimeout
 				default:
 					delay = d
 				}
@@ -322,8 +324,8 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 		// 正在测试时点击 = 中断：把「测试中」收尾为超时。
 		if isTesting.Load() {
 			isTesting.Store(false)
-			testBtn.SetLabel(" " + T("proxy.test_delay") + " ")
-			state.resolveTesting(groupName, mihomotui.DelayTimeout)
+			testBtn.SetLabel(" " + kit.T("proxy.test_delay") + " ")
+			state.resolveTesting(groupName, core.DelayTimeout)
 			render(false)
 			return
 		}
@@ -331,7 +333,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 			return // 有单节点测试在进行，避免状态互相干扰
 		}
 		isTesting.Store(true)
-		testBtn.SetLabel(" " + T("proxy.stop_test") + " ")
+		testBtn.SetLabel(" " + kit.T("proxy.stop_test") + " ")
 		state.markGroupTesting(groupName)
 		render(false)
 
@@ -340,12 +342,12 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 				app.QueueUpdateDraw(func() {
 					// 用户可能已经中断并重新开始测试，此时不要把按钮改回默认。
 					if !isTesting.Load() {
-						testBtn.SetLabel(" " + T("proxy.test_delay") + " ")
+						testBtn.SetLabel(" " + kit.T("proxy.test_delay") + " ")
 					}
 				})
 			}()
 			delays, err := func() (map[string]int, error) {
-				api, aerr := mihomotui.GetMihomoAPI()
+				api, aerr := core.GetMihomoAPI()
 				if aerr != nil {
 					return nil, aerr
 				}
@@ -359,20 +361,20 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 				}
 				// 用户中断或批量测试失败：把「测试中」收尾，不写回任何结果。
 				if !isTesting.Load() {
-					state.resolveTesting(groupName, mihomotui.DelayTimeout)
+					state.resolveTesting(groupName, core.DelayTimeout)
 					render(false)
 					return
 				}
 				isTesting.Store(false)
 				if err != nil {
-					mihomotui.Warnf("批量测试失败: %v", err)
-					state.resolveTesting(groupName, mihomotui.DelayTimeout)
+					core.Warnf("批量测试失败: %v", err)
+					state.resolveTesting(groupName, core.DelayTimeout)
 					render(false)
 					return
 				}
 				state.applyDelays(groupName, delays)
 				// 其余未返回结果的节点按超时收尾。
-				state.resolveTesting(groupName, mihomotui.DelayTimeout)
+				state.resolveTesting(groupName, core.DelayTimeout)
 				state.sortAndFollow()
 				render(false)
 			})
@@ -618,7 +620,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 	}
 }
 
-// proxyPage 包装代理页并实现 Page / Shower 生命周期：
+// proxyPage 包装代理页并实现 kit.Page / kit.Shower 生命周期：
 // 切到其他页面时停止接收数据，切回时立即刷新一次。
 // 这也取代了原先永不停止的后台轮询 goroutine。
 type proxyPage struct {
@@ -710,7 +712,7 @@ func proxyScrollCapture(state *proxyViewState, perPage, cardsPerRow func() int, 
 
 // sortNodes 按延迟排序（低延迟优先，超时/未测试/测试中排最后）。
 // 使用稳定排序，保证相同延迟的节点相对顺序不变，避免卡片无谓换位。
-func sortNodes(nodes []mihomotui.ProxyNode) {
+func sortNodes(nodes []core.ProxyNode) {
 	sort.SliceStable(nodes, func(i, j int) bool {
 		return delayLess(nodes[i], nodes[j])
 	})
@@ -718,7 +720,7 @@ func sortNodes(nodes []mihomotui.ProxyNode) {
 
 // delayLess 定义延迟排序的比较规则：有效延迟（>=0）按值升序排在最前，
 // 无效状态内部按 超时(-1) > 未测试(-3) > 测试中(-2) 排列。
-func delayLess(a, b mihomotui.ProxyNode) bool {
+func delayLess(a, b core.ProxyNode) bool {
 	di, dj := a.Delay, b.Delay
 	if di == dj {
 		return a.Name < b.Name
@@ -756,7 +758,7 @@ func cardMetaLine(typeName, delayText string, nameWidth int) string {
 	if budget < 4 {
 		budget = 4
 	}
-	return indent + TruncateDisplay(typeName, budget) + " " + delayText
+	return indent + kit.TruncateDisplay(typeName, budget) + " " + delayText
 }
 
 // proxyCardState 描述一张节点卡片的视觉状态。
@@ -780,15 +782,15 @@ type proxyCardState struct {
 // createProxyCard 创建代理节点卡片。
 // nameWidth 是节点名可用的显示宽度（0 表示按终端裁剪不预处理），
 // 超过该宽度的名称会被截断，保证类型/延迟行始终可见。
-func createProxyCard(node mihomotui.ProxyNode, st proxyCardState, nameWidth int, onClick func(), onTest func()) tview.Primitive {
+func createProxyCard(node core.ProxyNode, st proxyCardState, nameWidth int, onClick func(), onTest func()) tview.Primitive {
 	// 延迟颜色与文本
-	delayColor := DelayColor(node.Delay)
-	delayText := DelayText(node.Delay)
+	delayColor := widget.DelayColor(node.Delay)
+	delayText := widget.DelayText(node.Delay)
 
 	// 节点名来自订阅，可能含国旗 emoji、方括号或超长中文：
 	// 必须归一化显示宽度并转义 tview 标签，否则会出现起始字符重叠或文字被吞。
-	displayName := DisplayName(node.Name, nameWidth)
-	displayType := SanitizeDisplayText(node.Type)
+	displayName := kit.DisplayName(node.Name, nameWidth)
+	displayType := kit.SanitizeDisplayText(node.Type)
 	metaLine := cardMetaLine(displayType, delayText, nameWidth)
 
 	// 第一行左侧的状态符号：
@@ -798,25 +800,25 @@ func createProxyCard(node mihomotui.ProxyNode, st proxyCardState, nameWidth int,
 	// （需要 tcell.Color）。两者指同一个颜色，但 API 类型不同，必须分开存。
 	symbol := "●"
 	symbolTag := delayColor
-	symbolColor := colorMuted
+	symbolColor := kit.ColorMuted
 	switch {
 	case st.Selected:
 		symbol = "✓"
-		symbolTag = mihomotui.ColorOK
-		symbolColor = colorOK
+		symbolTag = core.ColorOK
+		symbolColor = kit.ColorOK
 	case st.Focused:
 		symbol = "▸"
-		symbolTag = mihomotui.ColorAccent
-		symbolColor = colorAccent
+		symbolTag = core.ColorAccent
+		symbolColor = kit.ColorAccent
 	}
 
 	// 节点名颜色按"选中 > 焦点 > 普通"取舍，保证一眼能看出正在用哪个。
 	nameTag := "[::b]"
 	switch {
 	case st.Selected:
-		nameTag = "[" + mihomotui.ColorOK + "::b]"
+		nameTag = "[" + core.ColorOK + "::b]"
 	case st.Focused:
-		nameTag = "[" + mihomotui.ColorAccent + "::b]"
+		nameTag = "[" + core.ColorAccent + "::b]"
 	}
 
 	text := fmt.Sprintf(
@@ -835,7 +837,7 @@ func createProxyCard(node mihomotui.ProxyNode, st proxyCardState, nameWidth int,
 		SetScrollable(false)
 
 	// 单独测试按钮
-	testBtn := tview.NewButton(T("proxy.test"))
+	testBtn := tview.NewButton(kit.T("proxy.test"))
 	testBtn.SetBorder(false)
 	testBtn.SetSelectedFunc(onTest)
 
@@ -862,7 +864,7 @@ func createProxyCard(node mihomotui.ProxyNode, st proxyCardState, nameWidth int,
 		card.SetBorderAttributes(tcell.AttrBold)
 	case st.Hovered:
 		// 鼠标悬停（既非选中也非焦点时）：只给弱边框表示"可点击"。
-		card.SetBorderColor(colorTextDim)
+		card.SetBorderColor(kit.ColorTextDim)
 	default:
 		// 普通节点保持默认低对比边框，界面才不会框线密布。
 	}

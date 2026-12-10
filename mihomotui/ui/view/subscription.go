@@ -1,4 +1,4 @@
-package ui
+package view
 
 import (
 	"fmt"
@@ -7,7 +7,9 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/kit"
+	"mihomotui/mihomotui/ui/widget"
 )
 
 // Subscription 订阅数据模型
@@ -32,15 +34,15 @@ type Subscription struct {
 	CacheFile          string
 	CacheAvailable     bool
 	Disabled           bool
-	SourceType         mihomotui.SubscriptionSource
+	SourceType         core.SubscriptionSource
 	UseLocalProxy      bool
 	UserAgent          string
-	FetchProxyStrategy mihomotui.SubscriptionFetchProxyStrategy
+	FetchProxyStrategy core.SubscriptionFetchProxyStrategy
 }
 
 // NewSubscriptionPage 创建订阅页面
 func NewSubscriptionPage(app *tview.Application) tview.Primitive {
-	cfg := mihomotui.GlobalConfig()
+	cfg := core.GlobalConfig()
 
 	// 从 globalConfig 加载订阅数据
 	subscriptions := []Subscription{}
@@ -63,7 +65,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 				CacheFile:    meta.CacheFile,
 				// 缓存是否可用与首页、订阅池页共用同一判定，避免同一条订阅
 				// 在不同页面显示不同结论。
-				CacheAvailable: mihomotui.SubscriptionCacheAvailable(meta),
+				CacheAvailable: core.SubscriptionCacheAvailable(meta),
 				Disabled:       meta.Disabled,
 				SourceType:     meta.SourceType,
 				UseLocalProxy:  meta.UseLocalProxy, UserAgent: meta.UserAgent, FetchProxyStrategy: meta.FetchProxyStrategy,
@@ -80,7 +82,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 	showModal := func(title, message string) {
 		modal := tview.NewModal().
 			SetText(fmt.Sprintf("%s\n\n%s", title, message)).
-			AddButtons([]string{T("common.confirm")}).
+			AddButtons([]string{kit.T("common.confirm")}).
 			SetDoneFunc(func(buttonIndex int, buttonLabel string) {
 				pages.HidePage("modal")
 				pages.RemovePage("modal")
@@ -95,20 +97,20 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 
 	// 输入框
 	inputField := tview.NewInputField().
-		SetPlaceholder(T("subscription.url_placeholder")).
+		SetPlaceholder(kit.T("subscription.url_placeholder")).
 		SetFieldBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 	inputField.SetBorder(true)
 
 	// 导入按钮
-	importBtn := tview.NewButton(T("subscription.import_button"))
+	importBtn := tview.NewButton(kit.T("subscription.import_button"))
 	importBtn.SetBorder(false)
 
 	// 文件/粘贴导入按钮
-	contentBtn := tview.NewButton(T("subscription.content_button"))
+	contentBtn := tview.NewButton(kit.T("subscription.content_button"))
 	contentBtn.SetBorder(false)
 
 	// 新建按钮
-	newBtn := tview.NewButton(T("subscription.new_button"))
+	newBtn := tview.NewButton(kit.T("subscription.new_button"))
 	newBtn.SetBorder(false)
 
 	// 顶部工具栏：按钮之间用 2 格空隙隔开，避免挤在一起。
@@ -176,27 +178,27 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			identifier = name // 兼容未迁移稳定 ID 的历史配置。
 		}
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() { showModal(T("subscription.refresh_failed"), err.Error()) })
+				app.QueueUpdateDraw(func() { showModal(kit.T("subscription.refresh_failed"), err.Error()) })
 				return
 			}
 			if err := client.IPCRefreshSubscription(identifier); err != nil {
-				app.QueueUpdateDraw(func() { showModal(T("subscription.refresh_failed"), err.Error()) })
+				app.QueueUpdateDraw(func() { showModal(kit.T("subscription.refresh_failed"), err.Error()) })
 				return
 			}
 			cfg2, err := client.IPCGetConfig()
 			app.QueueUpdateDraw(func() {
 				if err != nil {
-					showModal(T("subscription.refresh_sync_failed"), err.Error())
+					showModal(kit.T("subscription.refresh_sync_failed"), err.Error())
 					return
 				}
 				cfg = cfg2
-				mihomotui.SyncConfigFromServer(cfg2)
-				mihomotui.ResetMihomoAPI()
+				core.SyncConfigFromServer(cfg2)
+				core.ResetMihomoAPI()
 				reloadSubs()
 				refreshCards()
-				showModal(T("subscription.refresh_success"), Tf("subscription.refreshed_name", map[string]any{"Name": name}))
+				showModal(kit.T("subscription.refresh_success"), kit.Tf("subscription.refreshed_name", map[string]any{"Name": name}))
 			})
 		}()
 	}
@@ -213,16 +215,16 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			identifier = name // 兼容未迁移稳定 ID 的历史配置。
 		}
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err != nil {
 				app.QueueUpdateDraw(func() {
-					showModal(T("subscription.delete_failed"), err.Error())
+					showModal(kit.T("subscription.delete_failed"), err.Error())
 				})
 				return
 			}
 			if err := client.IPCDeleteSubscription(identifier); err != nil {
 				app.QueueUpdateDraw(func() {
-					showModal(T("subscription.delete_failed"), err.Error())
+					showModal(kit.T("subscription.delete_failed"), err.Error())
 				})
 				return
 			}
@@ -230,8 +232,8 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			app.QueueUpdateDraw(func() {
 				if cfg2 != nil {
 					cfg = cfg2
-					mihomotui.SyncConfigFromServer(cfg2)
-					mihomotui.ResetMihomoAPI()
+					core.SyncConfigFromServer(cfg2)
+					core.ResetMihomoAPI()
 				}
 				reloadSubs()
 				if selectedSub >= len(subscriptions) && len(subscriptions) > 0 {
@@ -249,73 +251,73 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 		}
 		sub := subscriptions[idx]
 		var nameField *tview.InputField
-		ShowOverlay(app, pages, "subscription-editor", T("subscription.editor_title"), func(close func()) (tview.Primitive, tview.Primitive) {
+		widget.ShowOverlay(app, pages, "subscription-editor", kit.T("subscription.editor_title"), func(close func()) (tview.Primitive, tview.Primitive) {
 			form := tview.NewForm().SetButtonsAlign(tview.AlignRight)
-			nameField = tview.NewInputField().SetLabel(T("subscription.name_label")).SetText(sub.Name)
-			urlField := tview.NewInputField().SetLabel(T("subscription.url_label")).SetText(sub.URL)
-			strategyLabels := []string{T("subscription.fetch_direct"), T("subscription.fetch_local_mihomo"), T("subscription.fetch_system")}
-			strategyValues := []mihomotui.SubscriptionFetchProxyStrategy{mihomotui.SubscriptionFetchDirect, mihomotui.SubscriptionFetchLocalMihomo, mihomotui.SubscriptionFetchSystem}
+			nameField = tview.NewInputField().SetLabel(kit.T("subscription.name_label")).SetText(sub.Name)
+			urlField := tview.NewInputField().SetLabel(kit.T("subscription.url_label")).SetText(sub.URL)
+			strategyLabels := []string{kit.T("subscription.fetch_direct"), kit.T("subscription.fetch_local_mihomo"), kit.T("subscription.fetch_system")}
+			strategyValues := []core.SubscriptionFetchProxyStrategy{core.SubscriptionFetchDirect, core.SubscriptionFetchLocalMihomo, core.SubscriptionFetchSystem}
 			selectedStrategy := 0
 			for i, value := range strategyValues {
-				if sub.FetchProxyStrategy == value || (sub.FetchProxyStrategy == "" && sub.UseLocalProxy && value == mihomotui.SubscriptionFetchLocalMihomo) {
+				if sub.FetchProxyStrategy == value || (sub.FetchProxyStrategy == "" && sub.UseLocalProxy && value == core.SubscriptionFetchLocalMihomo) {
 					selectedStrategy = i
 				}
 			}
-			strategyField := tview.NewDropDown().SetLabel(T("subscription.fetch_network_label")).SetOptions(strategyLabels, nil).SetCurrentOption(selectedStrategy)
-			userAgentField := tview.NewInputField().SetLabel(T("subscription.user_agent_label")).SetText(sub.UserAgent)
+			strategyField := tview.NewDropDown().SetLabel(kit.T("subscription.fetch_network_label")).SetOptions(strategyLabels, nil).SetCurrentOption(selectedStrategy)
+			userAgentField := tview.NewInputField().SetLabel(kit.T("subscription.user_agent_label")).SetText(sub.UserAgent)
 			// 对文件/粘贴导入，正文不可从 IPC 读回；只允许改名称，避免误以为能编辑缓存正文。
-			isRemote := sub.SourceType == "" || sub.SourceType == mihomotui.SubscriptionSourceURL
+			isRemote := sub.SourceType == "" || sub.SourceType == core.SubscriptionSourceURL
 			if !isRemote {
 				urlField.SetDisabled(true)
 				strategyField.SetDisabled(true)
 				userAgentField.SetDisabled(true)
 			}
 			form.AddFormItem(nameField).AddFormItem(urlField).AddFormItem(strategyField).AddFormItem(userAgentField)
-			save := tview.NewButton(T("subscription.save_button"))
-			cancel := tview.NewButton(T("subscription.cancel_button")).SetSelectedFunc(close)
+			save := tview.NewButton(kit.T("subscription.save_button"))
+			cancel := tview.NewButton(kit.T("subscription.cancel_button")).SetSelectedFunc(close)
 			save.SetSelectedFunc(func() {
 				name, rawURL := strings.TrimSpace(nameField.GetText()), strings.TrimSpace(urlField.GetText())
 				if name == "" {
-					showModal(T("subscription.save_failed"), T("subscription.name_required"))
+					showModal(kit.T("subscription.save_failed"), kit.T("subscription.name_required"))
 					return
 				}
 				if isRemote && (!strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://")) {
-					showModal(T("subscription.save_failed"), T("subscription.remote_url_invalid"))
+					showModal(kit.T("subscription.save_failed"), kit.T("subscription.remote_url_invalid"))
 					return
 				}
 				strategyIndex, _ := strategyField.GetCurrentOption()
 				strategy := strategyValues[strategyIndex]
 				go func() {
-					client, err := mihomotui.GetIPCClient()
+					client, err := core.GetIPCClient()
 					if err == nil {
-						err = client.IPCUpdateSubscription(sub.ID, mihomotui.SubscriptionUpdateRequest{Name: name, URL: rawURL, UseLocalProxy: strategy == mihomotui.SubscriptionFetchLocalMihomo, FetchProxyStrategy: strategy, UserAgent: strings.TrimSpace(userAgentField.GetText())})
+						err = client.IPCUpdateSubscription(sub.ID, core.SubscriptionUpdateRequest{Name: name, URL: rawURL, UseLocalProxy: strategy == core.SubscriptionFetchLocalMihomo, FetchProxyStrategy: strategy, UserAgent: strings.TrimSpace(userAgentField.GetText())})
 					}
 					if err != nil {
-						app.QueueUpdateDraw(func() { showModal(T("subscription.save_failed"), err.Error()); app.SetFocus(nameField) })
+						app.QueueUpdateDraw(func() { showModal(kit.T("subscription.save_failed"), err.Error()); app.SetFocus(nameField) })
 						return
 					}
 					fresh, err := client.IPCGetConfig()
 					app.QueueUpdateDraw(func() {
 						if err != nil {
-							showModal(T("subscription.save_sync_failed"), err.Error())
+							showModal(kit.T("subscription.save_sync_failed"), err.Error())
 							return
 						}
 						cfg = fresh
-						mihomotui.SyncConfigFromServer(fresh)
-						mihomotui.ResetMihomoAPI()
+						core.SyncConfigFromServer(fresh)
+						core.ResetMihomoAPI()
 						reloadSubs()
 						refreshCards()
 						close()
-						showModal(T("subscription.save_success"), T("subscription.save_success_message"))
+						showModal(kit.T("subscription.save_success"), kit.T("subscription.save_success_message"))
 					})
 				}()
 			})
 			actions := tview.NewFlex().AddItem(nil, 0, 1, false).AddItem(save, 12, 0, true).AddItem(cancel, 12, 0, false)
 			body := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(form, 6, 0, true).AddItem(tview.NewTextView().SetText(func() string {
 				if isRemote {
-					return T("subscription.editor_remote_hint")
+					return kit.T("subscription.editor_remote_hint")
 				}
-				return T("subscription.editor_local_hint")
+				return kit.T("subscription.editor_local_hint")
 			}()), 2, 0, false).AddItem(actions, 1, 0, false)
 			return body, nameField
 		})
@@ -353,28 +355,28 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			bar := strings.Repeat("━", filled) + strings.Repeat("─", progressWidth-filled)
 
 			// 信息文本（3行）
-			statusText := T("subscription.cache_active")
+			statusText := kit.T("subscription.cache_active")
 			switch {
 			case sub.CacheFile == "":
-				statusText = T("subscription.cache_pending")
+				statusText = kit.T("subscription.cache_pending")
 			case !sub.CacheAvailable && !sub.Disabled:
-				statusText = T("subscription.cache_missing")
+				statusText = kit.T("subscription.cache_missing")
 			}
 			if sub.FailureCount > 0 {
-				statusText = Tf("subscription.consecutive_failures", map[string]any{"Count": sub.FailureCount})
+				statusText = kit.Tf("subscription.consecutive_failures", map[string]any{"Count": sub.FailureCount})
 			}
 			if sub.LastError != "" {
-				statusText = Tf("subscription.last_refresh_error", map[string]any{"Error": mihomotui.RedactURLInText(sub.LastError)})
+				statusText = kit.Tf("subscription.last_refresh_error", map[string]any{"Error": core.RedactURLInText(sub.LastError)})
 			}
-			quotaText := T("subscription.metadata_unavailable")
+			quotaText := kit.T("subscription.metadata_unavailable")
 			if sub.MetadataAvailable {
 				if sub.RemainingBytes > 0 && sub.TotalBytes == 0 {
-					quotaText = fmt.Sprintf(T("subscription.quota_remaining"), float64(sub.RemainingBytes)/(1024*1024*1024))
+					quotaText = fmt.Sprintf(kit.T("subscription.quota_remaining"), float64(sub.RemainingBytes)/(1024*1024*1024))
 				} else {
-					quotaText = fmt.Sprintf(T("subscription.quota_usage"), sub.UsedGB, sub.TotalGB)
+					quotaText = fmt.Sprintf(kit.T("subscription.quota_usage"), sub.UsedGB, sub.TotalGB)
 				}
 				if sub.ExpireAt != "" {
-					quotaText += Tf("subscription.quota_expiry", map[string]any{"Date": sub.ExpireAt})
+					quotaText += kit.Tf("subscription.quota_expiry", map[string]any{"Date": sub.ExpireAt})
 				}
 			}
 			// 计算该订阅已分配到哪些订阅池；未归入任何池即"未分配"，不参与运行。
@@ -382,43 +384,43 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			for _, pool := range cfg.SubscriptionPools {
 				for _, memberID := range pool.Members {
 					if memberID == sub.ID {
-						label := SanitizeDisplayText(pool.Name)
-						if pool.Mode == mihomotui.SubscriptionPoolModeMerge {
-							label += T("subscription.pool_merge_suffix")
+						label := kit.SanitizeDisplayText(pool.Name)
+						if pool.Mode == core.SubscriptionPoolModeMerge {
+							label += kit.T("subscription.pool_merge_suffix")
 						}
 						if !pool.Enabled {
-							label += T("subscription.pool_disabled_suffix")
+							label += kit.T("subscription.pool_disabled_suffix")
 						}
 						poolNames = append(poolNames, label)
 						break
 					}
 				}
 			}
-			poolText := T("subscription.pool_unassigned")
+			poolText := kit.T("subscription.pool_unassigned")
 			if len(poolNames) > 0 {
 				poolText = strings.Join(poolNames, ", ")
 			}
 			infoText := fmt.Sprintf(
-				T("subscription.card_info"),
+				kit.T("subscription.card_info"),
 				// 订阅名由用户输入，可能含国旗 emoji 或方括号标签语法。
-				SanitizeDisplayText(sub.Name), quotaText, mihomotui.RedactURL(sub.URL), sub.UpdatedAt, percentText, mihomotui.ColorInfo, bar, statusText, poolText,
+				kit.SanitizeDisplayText(sub.Name), quotaText, core.RedactURL(sub.URL), sub.UpdatedAt, percentText, core.ColorInfo, bar, statusText, poolText,
 			)
 			info := tview.NewTextView().SetText(infoText).SetDynamicColors(true)
 
 			// 编辑按钮
-			editBtn := tview.NewButton(T("subscription.edit_button"))
+			editBtn := tview.NewButton(kit.T("subscription.edit_button"))
 			editBtn.SetBorder(false)
 			editBtn.SetSelectedFunc(func() { editSub(idx) })
 
 			// 刷新按钮
-			refreshBtn := tview.NewButton(T("subscription.refresh_button"))
+			refreshBtn := tview.NewButton(kit.T("subscription.refresh_button"))
 			refreshBtn.SetBorder(false)
 			refreshBtn.SetSelectedFunc(func() {
 				refreshSub(idx)
 			})
 
 			// 删除按钮
-			deleteBtn := tview.NewButton(T("subscription.delete_button"))
+			deleteBtn := tview.NewButton(kit.T("subscription.delete_button"))
 			deleteBtn.SetBorder(false)
 			deleteBtn.SetSelectedFunc(func() {
 				deleteSub(idx)
@@ -440,7 +442,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 
 			// 选中高亮
 			if idx == selectedSub {
-				card.SetBorderColor(colorAccent)
+				card.SetBorderColor(kit.ColorAccent)
 				card.SetBorderAttributes(tcell.AttrBold)
 			}
 
@@ -451,7 +453,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 		if len(subscriptions) == 0 {
 			empty := tview.NewTextView().
 				SetTextAlign(tview.AlignCenter).
-				SetText(T("subscription.empty"))
+				SetText(kit.T("subscription.empty"))
 			listFlex.AddItem(empty, 0, 1, false)
 		}
 
@@ -483,21 +485,21 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 
 		// URL 格式校验
 		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-			showModal(T("subscription.import_failed"), T("subscription.import_url_invalid"))
+			showModal(kit.T("subscription.import_failed"), kit.T("subscription.import_url_invalid"))
 			return
 		}
 
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err != nil {
 				app.QueueUpdateDraw(func() {
-					showModal(T("subscription.import_failed"), err.Error())
+					showModal(kit.T("subscription.import_failed"), err.Error())
 				})
 				return
 			}
 			if err := client.IPCImportSubscription(url); err != nil {
 				app.QueueUpdateDraw(func() {
-					showModal(T("subscription.import_failed"), err.Error())
+					showModal(kit.T("subscription.import_failed"), err.Error())
 				})
 				return
 			}
@@ -506,17 +508,17 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			app.QueueUpdateDraw(func() {
 				if cfg2 != nil {
 					cfg = cfg2
-					mihomotui.SyncConfigFromServer(cfg2)
-					mihomotui.ResetMihomoAPI()
+					core.SyncConfigFromServer(cfg2)
+					core.ResetMihomoAPI()
 				}
 				reloadSubs()
 				inputField.SetText("")
 				currentPage = totalPages() - 1
 				refreshCards()
 				if len(subscriptions) > 0 {
-					showModal(T("subscription.import_success"), Tf("subscription.import_success_name", map[string]any{"Name": subscriptions[len(subscriptions)-1].Name}))
+					showModal(kit.T("subscription.import_success"), kit.Tf("subscription.import_success_name", map[string]any{"Name": subscriptions[len(subscriptions)-1].Name}))
 				} else {
-					showModal(T("subscription.import_success"), T("subscription.import_success_generic"))
+					showModal(kit.T("subscription.import_success"), kit.T("subscription.import_success_generic"))
 				}
 			})
 		}()
@@ -524,12 +526,12 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 
 	// 文件/粘贴导入：使用显式来源模式并将焦点固定到弹窗，避免粘贴落入背景 URL 输入框。
 	contentBtn.SetSelectedFunc(func() {
-		ShowOverlay(app, pages, "content-import", T("subscription.content_import_title"), func(close func()) (tview.Primitive, tview.Primitive) {
+		widget.ShowOverlay(app, pages, "content-import", kit.T("subscription.content_import_title"), func(close func()) (tview.Primitive, tview.Primitive) {
 			form := tview.NewForm()
-			nameField := tview.NewInputField().SetLabel(T("subscription.name_label"))
-			modeField := tview.NewDropDown().SetLabel(T("subscription.source_label")).SetOptions([]string{T("subscription.source_pasted"), T("subscription.source_file")}, nil)
-			contentField := tview.NewTextArea().SetPlaceholder(T("subscription.content_placeholder"))
-			pathField := tview.NewInputField().SetLabel(T("subscription.file_path_label")).SetPlaceholder("/path/to/subscription.yaml")
+			nameField := tview.NewInputField().SetLabel(kit.T("subscription.name_label"))
+			modeField := tview.NewDropDown().SetLabel(kit.T("subscription.source_label")).SetOptions([]string{kit.T("subscription.source_pasted"), kit.T("subscription.source_file")}, nil)
+			contentField := tview.NewTextArea().SetPlaceholder(kit.T("subscription.content_placeholder"))
+			pathField := tview.NewInputField().SetLabel(kit.T("subscription.file_path_label")).SetPlaceholder("/path/to/subscription.yaml")
 			pathField.SetDisabled(true)
 			modeField.SetSelectedFunc(func(_ string, index int) {
 				isFile := index == 1
@@ -545,41 +547,41 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			})
 			form.AddFormItem(nameField).AddFormItem(contentField).AddFormItem(pathField).AddFormItem(modeField)
 			submitting := false
-			form.AddButton(T("subscription.import"), func() {
+			form.AddButton(kit.T("subscription.import"), func() {
 				if submitting {
 					return
 				}
 				name := strings.TrimSpace(nameField.GetText())
 				selected, _ := modeField.GetCurrentOption()
 				content := strings.TrimSpace(contentField.GetText())
-				source, sourceType := "Pasted content", mihomotui.SubscriptionSourceContent
+				source, sourceType := "Pasted content", core.SubscriptionSourceContent
 				if selected == 1 {
 					path := strings.TrimSpace(pathField.GetText())
 					if path == "" {
-						showModal(T("subscription.import_failed"), T("subscription.local_file_required"))
+						showModal(kit.T("subscription.import_failed"), kit.T("subscription.local_file_required"))
 						return
 					}
 					data, err := os.ReadFile(path)
 					if err != nil {
-						showModal(T("subscription.read_file_failed"), err.Error())
+						showModal(kit.T("subscription.read_file_failed"), err.Error())
 						return
 					}
-					content, source, sourceType = string(data), path, mihomotui.SubscriptionSourceFile
+					content, source, sourceType = string(data), path, core.SubscriptionSourceFile
 				}
 				if content == "" {
-					showModal(T("subscription.import_failed"), T("subscription.content_required"))
+					showModal(kit.T("subscription.import_failed"), kit.T("subscription.content_required"))
 					return
 				}
 				submitting = true
 				go func() {
-					client, err := mihomotui.GetIPCClient()
+					client, err := core.GetIPCClient()
 					if err == nil {
 						err = client.IPCImportSubscriptionContent(name, source, sourceType, content, false)
 					}
 					if err != nil {
 						app.QueueUpdateDraw(func() {
 							submitting = false
-							showModal(T("subscription.import_failed"), err.Error())
+							showModal(kit.T("subscription.import_failed"), err.Error())
 							app.SetFocus(contentField)
 						})
 						return
@@ -588,21 +590,21 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 					app.QueueUpdateDraw(func() {
 						submitting = false
 						if syncErr != nil {
-							showModal(T("subscription.import_sync_failed"), syncErr.Error())
+							showModal(kit.T("subscription.import_sync_failed"), syncErr.Error())
 							app.SetFocus(contentField)
 							return
 						}
 						cfg = cfg2
-						mihomotui.SyncConfigFromServer(cfg2)
-						mihomotui.ResetMihomoAPI()
+						core.SyncConfigFromServer(cfg2)
+						core.ResetMihomoAPI()
 						reloadSubs()
 						refreshCards()
 						close()
-						showModal(T("subscription.import_success"), T("subscription.content_import_success"))
+						showModal(kit.T("subscription.import_success"), kit.T("subscription.content_import_success"))
 					})
 				}()
 			})
-			form.AddButton(T("common.cancel"), close)
+			form.AddButton(kit.T("common.cancel"), close)
 			return form, contentField
 		})
 	})
@@ -610,23 +612,23 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 	// 新建按钮回调（通过 IPC）
 	newBtn.SetSelectedFunc(func() {
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err != nil {
 				app.QueueUpdateDraw(func() {
-					showModal(T("subscription.create_failed"), err.Error())
+					showModal(kit.T("subscription.create_failed"), err.Error())
 				})
 				return
 			}
-			if err := client.IPCImportSubscriptionWithRequest(mihomotui.SubscriptionImportRequest{Name: T("subscription.new_default_name"), Manual: true}); err != nil {
-				app.QueueUpdateDraw(func() { showModal(T("subscription.create_failed"), err.Error()) })
+			if err := client.IPCImportSubscriptionWithRequest(core.SubscriptionImportRequest{Name: kit.T("subscription.new_default_name"), Manual: true}); err != nil {
+				app.QueueUpdateDraw(func() { showModal(kit.T("subscription.create_failed"), err.Error()) })
 				return
 			}
 			cfg2, _ := client.IPCGetConfig()
 			app.QueueUpdateDraw(func() {
 				if cfg2 != nil {
 					cfg = cfg2
-					mihomotui.SyncConfigFromServer(cfg2)
-					mihomotui.ResetMihomoAPI()
+					core.SyncConfigFromServer(cfg2)
+					core.ResetMihomoAPI()
 				}
 				reloadSubs()
 				currentPage = totalPages() - 1
@@ -698,7 +700,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 		}
 
 		// 在底部状态栏显示自适应信息
-		statusBar.SetText(fmt.Sprintf(T("subscription.page_status"), len(subscriptions), maxPerPage))
+		statusBar.SetText(fmt.Sprintf(kit.T("subscription.page_status"), len(subscriptions), maxPerPage))
 
 		return x, y, width, height
 	})
@@ -709,7 +711,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 	// 不会一直停留在 TUI 启动时的旧快照。
 	pages.SetFocusFunc(func() {
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err != nil {
 				return
 			}
@@ -719,7 +721,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			}
 			app.QueueUpdateDraw(func() {
 				cfg = latest
-				mihomotui.SyncConfigFromServer(latest)
+				core.SyncConfigFromServer(latest)
 				reloadSubs()
 				refreshCards()
 			})

@@ -1,10 +1,11 @@
-package ui
+package widget
 
 import (
 	"fmt"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"mihomotui/mihomotui/ui/kit"
 )
 
 // ShowOverlay 弹出一个独占式全屏浮层（适用于带输入框/列表的复杂弹窗）。
@@ -93,7 +94,7 @@ func ShowModal(app *tview.Application, pages *tview.Pages, title, message string
 
 // ShowConfirmModal 显示确认弹窗（确认/取消）
 func ShowConfirmModal(app *tview.Application, pages *tview.Pages, title, message string, onConfirm func()) {
-	ShowModal(app, pages, title, message, []string{T("common.confirm"), T("common.cancel")}, func(buttonIndex int, _ string) {
+	ShowModal(app, pages, title, message, []string{kit.T("common.confirm"), kit.T("common.cancel")}, func(buttonIndex int, _ string) {
 		if buttonIndex == 0 && onConfirm != nil {
 			onConfirm()
 		}
@@ -102,7 +103,7 @@ func ShowConfirmModal(app *tview.Application, pages *tview.Pages, title, message
 
 // ShowAlertModal 显示提示弹窗（仅确认按钮）
 func ShowAlertModal(app *tview.Application, pages *tview.Pages, title, message string) {
-	ShowModal(app, pages, title, message, []string{T("common.confirm")}, nil)
+	ShowModal(app, pages, title, message, []string{kit.T("common.confirm")}, nil)
 }
 
 // NewPaginationBar 创建分页控制栏（上一页 / 页码 / 下一页）

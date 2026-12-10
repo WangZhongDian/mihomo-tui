@@ -1,4 +1,4 @@
-package ui
+package view
 
 import (
 	"bufio"
@@ -8,7 +8,8 @@ import (
 	"time"
 
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/kit"
 )
 
 // LogEntry 单条日志
@@ -32,9 +33,9 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 
 	// 日志级别下拉框
 	levelDropdown := tview.NewDropDown().
-		SetLabel(" " + T("logs.level") + " ").
+		SetLabel(" " + kit.T("logs.level") + " ").
 		SetFieldBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
-	levelDropdown.AddOption(T("logs.level.all"), nil)
+	levelDropdown.AddOption(kit.T("logs.level.all"), nil)
 	levelDropdown.AddOption("DEBUG", nil)
 	levelDropdown.AddOption("INFO", nil)
 	levelDropdown.AddOption("WARNING", nil)
@@ -42,7 +43,7 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 	levelDropdown.SetCurrentOption(0)
 
 	// 清空按钮
-	clearBtn := tview.NewButton(" " + T("logs.clear") + " ")
+	clearBtn := tview.NewButton(" " + kit.T("logs.clear") + " ")
 	clearBtn.SetBorder(false)
 
 	// 顶部工具栏
@@ -166,14 +167,14 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 
 	// 获取 mihomo 实时日志流
 	go func() {
-		api, err := mihomotui.GetMihomoAPI()
+		api, err := core.GetMihomoAPI()
 		if err != nil {
-			mihomotui.Warnf("获取日志流失败: %v", err)
+			core.Warnf("获取日志流失败: %v", err)
 			return
 		}
 		resp, err := api.GetLogsStream("")
 		if err != nil {
-			mihomotui.Warnf("获取日志流失败: %v", err)
+			core.Warnf("获取日志流失败: %v", err)
 			return
 		}
 		defer resp.Body.Close()

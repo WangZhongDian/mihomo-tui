@@ -1,6 +1,6 @@
 //go:build !linux
 
-package mihomotui
+package core
 
 import (
 	"fmt"

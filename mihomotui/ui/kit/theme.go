@@ -1,12 +1,12 @@
-package ui
+package kit
 
 import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
 )
 
-// 主题层：把 mihomotui.Palette* 里的语义色接入 tview / tcell。
+// 主题层：把 core.Palette* 里的语义色接入 tview / tcell。
 //
 // 只做三件事，且都必须是"启动期一次性"的：
 //  1. 覆盖 tcell.ColorNames 里的基础色名 —— tview 解析 `[green]` 这类标签时
@@ -23,24 +23,24 @@ import (
 // 调色板在 UI 层的 tcell 表示。用 hex 字符串经 tcell.GetColor 解析，
 // 避免与 mihomotui 包产生反向依赖。
 var (
-	colorSurface    = tcell.GetColor(mihomotui.PaletteSurface)
-	colorSurfaceAlt = tcell.GetColor(mihomotui.PaletteSurfaceAlt)
-	colorBorder     = tcell.GetColor(mihomotui.PaletteBorder)
-	colorTitle      = tcell.GetColor(mihomotui.PaletteTitle)
-	colorText       = tcell.GetColor(mihomotui.PaletteText)
-	colorTextDim    = tcell.GetColor(mihomotui.PaletteTextDim)
-	colorMuted      = tcell.GetColor(mihomotui.PaletteMuted)
-	colorOK         = tcell.GetColor(mihomotui.PaletteOK)
-	colorWarn       = tcell.GetColor(mihomotui.PaletteWarn)
-	colorBad        = tcell.GetColor(mihomotui.PaletteBad)
-	colorInfo       = tcell.GetColor(mihomotui.PaletteInfo)
-	colorAccent     = tcell.GetColor(mihomotui.PaletteAccent)
-	colorAccentAlt  = tcell.GetColor(mihomotui.PaletteAccentAlt)
-	colorSelection  = tcell.GetColor(mihomotui.PaletteSelection)
+	ColorSurface    = tcell.GetColor(core.PaletteSurface)
+	ColorSurfaceAlt = tcell.GetColor(core.PaletteSurfaceAlt)
+	ColorBorder     = tcell.GetColor(core.PaletteBorder)
+	ColorTitle      = tcell.GetColor(core.PaletteTitle)
+	ColorText       = tcell.GetColor(core.PaletteText)
+	ColorTextDim    = tcell.GetColor(core.PaletteTextDim)
+	ColorMuted      = tcell.GetColor(core.PaletteMuted)
+	ColorOK         = tcell.GetColor(core.PaletteOK)
+	ColorWarn       = tcell.GetColor(core.PaletteWarn)
+	ColorBad        = tcell.GetColor(core.PaletteBad)
+	ColorInfo       = tcell.GetColor(core.PaletteInfo)
+	ColorAccent     = tcell.GetColor(core.PaletteAccent)
+	ColorAccentAlt  = tcell.GetColor(core.PaletteAccentAlt)
+	ColorSelection  = tcell.GetColor(core.PaletteSelection)
 )
 
-// applyTheme 应用主题。必须在创建任何 tview 组件之前调用一次。
-func applyTheme() {
+// ApplyTheme 应用主题。必须在创建任何 tview 组件之前调用一次。
+func ApplyTheme() {
 	installNamedColors()
 	installStyles()
 	installBorders()
@@ -53,47 +53,47 @@ func applyTheme() {
 // 额外注册语义别名（ok/warn/bad/muted/info/accent/surface/border），
 // 供新代码直接使用 `[accent]` 而不是记具体色名。
 func installNamedColors() {
-	tcell.ColorNames["green"] = colorOK
-	tcell.ColorNames["yellow"] = colorWarn
-	tcell.ColorNames["red"] = colorBad
-	tcell.ColorNames["gray"] = colorMuted
+	tcell.ColorNames["green"] = ColorOK
+	tcell.ColorNames["yellow"] = ColorWarn
+	tcell.ColorNames["red"] = ColorBad
+	tcell.ColorNames["gray"] = ColorMuted
 	// blue 同时承担"信息数值"和"选中/焦点强调"两种语义，
 	// 这里取强调色：选中态比流量数字更显眼，且强调色本身也是可读的蓝。
-	tcell.ColorNames["blue"] = colorAccent
-	tcell.ColorNames["white"] = colorTitle
-	tcell.ColorNames["black"] = colorSurface
+	tcell.ColorNames["blue"] = ColorAccent
+	tcell.ColorNames["white"] = ColorTitle
+	tcell.ColorNames["black"] = ColorSurface
 
 	// 语义别名。
-	tcell.ColorNames["ok"] = colorOK
-	tcell.ColorNames["warn"] = colorWarn
-	tcell.ColorNames["bad"] = colorBad
-	tcell.ColorNames["muted"] = colorMuted
-	tcell.ColorNames["info"] = colorInfo
-	tcell.ColorNames["accent"] = colorAccent
-	tcell.ColorNames["accentalt"] = colorAccentAlt
-	tcell.ColorNames["surface"] = colorSurface
-	tcell.ColorNames["surfacealt"] = colorSurfaceAlt
-	tcell.ColorNames["border"] = colorBorder
-	tcell.ColorNames["textdim"] = colorTextDim
+	tcell.ColorNames["ok"] = ColorOK
+	tcell.ColorNames["warn"] = ColorWarn
+	tcell.ColorNames["bad"] = ColorBad
+	tcell.ColorNames["muted"] = ColorMuted
+	tcell.ColorNames["info"] = ColorInfo
+	tcell.ColorNames["accent"] = ColorAccent
+	tcell.ColorNames["accentalt"] = ColorAccentAlt
+	tcell.ColorNames["surface"] = ColorSurface
+	tcell.ColorNames["surfacealt"] = ColorSurfaceAlt
+	tcell.ColorNames["border"] = ColorBorder
+	tcell.ColorNames["textdim"] = ColorTextDim
 }
 
 // installStyles 覆盖 tview 的全局主题。
 func installStyles() {
-	tview.Styles.PrimitiveBackgroundColor = colorSurface
+	tview.Styles.PrimitiveBackgroundColor = ColorSurface
 	// 按钮/输入框/下拉框的背景。刻意用低对比的选中底色，
 	// 而不是默认的高饱和蓝，让控件"融进"深色界面。
-	tview.Styles.ContrastBackgroundColor = colorSelection
-	tview.Styles.MoreContrastBackgroundColor = colorAccent
-	tview.Styles.BorderColor = colorBorder
-	tview.Styles.TitleColor = colorTitle
-	tview.Styles.GraphicsColor = colorAccentAlt
-	tview.Styles.PrimaryTextColor = colorText
-	tview.Styles.SecondaryTextColor = colorTextDim
-	tview.Styles.TertiaryTextColor = colorMuted
+	tview.Styles.ContrastBackgroundColor = ColorSelection
+	tview.Styles.MoreContrastBackgroundColor = ColorAccent
+	tview.Styles.BorderColor = ColorBorder
+	tview.Styles.TitleColor = ColorTitle
+	tview.Styles.GraphicsColor = ColorAccentAlt
+	tview.Styles.PrimaryTextColor = ColorText
+	tview.Styles.SecondaryTextColor = ColorTextDim
+	tview.Styles.TertiaryTextColor = ColorMuted
 	// InverseTextColor 是"画在 PrimaryTextColor 背景上的文字"，
 	// 即获得焦点时按钮的高亮反色。
-	tview.Styles.InverseTextColor = colorSurface
-	tview.Styles.ContrastSecondaryTextColor = colorMuted
+	tview.Styles.InverseTextColor = ColorSurface
+	tview.Styles.ContrastSecondaryTextColor = ColorMuted
 }
 
 // installBorders 把非焦点边框换成圆角。

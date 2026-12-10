@@ -1,4 +1,4 @@
-package ui
+package kit
 
 import (
 	"io"
@@ -84,5 +84,5 @@ func restoreTerminal(w io.Writer) {
 	_, _ = io.WriteString(w, terminalRestoreSequence(!terminalSupportsAltScreen()))
 }
 
-// terminalRestore 是 restoreTerminal 面向 os.Stdout 的便捷封装。
-func terminalRestore() { restoreTerminal(os.Stdout) }
+// TerminalRestore 是 restoreTerminal 面向 os.Stdout 的便捷封装。
+func TerminalRestore() { restoreTerminal(os.Stdout) }

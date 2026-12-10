@@ -1,4 +1,4 @@
-package ui
+package view
 
 import (
 	"strings"
@@ -6,7 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/uniseg"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
 )
 
 // renderPrimitive 把任意 tview 组件绘制到指定尺寸的模拟屏幕上，返回每行文本。
@@ -46,7 +46,7 @@ func renderPrimitive(t *testing.T, p interface {
 // 回归：带国旗 emoji 的超长节点名不能把类型/延迟行挤出卡片，
 // 首行也不能再输出区域指示符（不同终端上会渲染成 4 格导致起始字符重叠）。
 func TestProxyCardLongFlagNameKeepsDelayLine(t *testing.T) {
-	node := mihomotui.ProxyNode{
+	node := core.ProxyNode{
 		Name:  "🇯🇵AWS日本06 | 电信移动联通推荐",
 		Type:  "Shadowsocks",
 		Delay: 123,
@@ -73,7 +73,7 @@ func TestProxyCardLongFlagNameKeepsDelayLine(t *testing.T) {
 
 // 回归：名称里的方括号必须原样显示，不能被当作 tview 标签吞掉。
 func TestProxyCardKeepsBracketsInName(t *testing.T) {
-	node := mihomotui.ProxyNode{Name: "香港[HK] 01", Type: "Shadowsocks", Delay: 50}
+	node := core.ProxyNode{Name: "香港[HK] 01", Type: "Shadowsocks", Delay: 50}
 	card := createProxyCard(node, proxyCardState{}, 30, func() {}, func() {})
 	lines := renderPrimitive(t, card, 36, 4)
 	if !strings.Contains(lines[1], "香港[HK] 01") {
@@ -83,7 +83,7 @@ func TestProxyCardKeepsBracketsInName(t *testing.T) {
 
 // 选中态同样处理（另一套文本模板，避免只修了未选中分支）。
 func TestProxyCardSelectedBranchSanitized(t *testing.T) {
-	node := mihomotui.ProxyNode{Name: "🇸🇬AWS新加坡02 | 电信移动联通推荐", Type: "Trojan", Delay: 88}
+	node := core.ProxyNode{Name: "🇸🇬AWS新加坡02 | 电信移动联通推荐", Type: "Trojan", Delay: 88}
 	card := createProxyCard(node, proxyCardState{Selected: true}, 20, func() {}, func() {})
 	lines := renderPrimitive(t, card, 30, 4)
 	if strings.ContainsRune(strings.Join(lines, ""), '🇸') {
@@ -99,7 +99,7 @@ func TestProxyCardSelectedBranchSanitized(t *testing.T) {
 
 // nameWidth 为 0（宽度未知）时不应截断，也不应 panic。
 func TestProxyCardWithoutKnownWidth(t *testing.T) {
-	node := mihomotui.ProxyNode{Name: "🇯🇵AWS日本06", Type: "Shadowsocks", Delay: 1}
+	node := core.ProxyNode{Name: "🇯🇵AWS日本06", Type: "Shadowsocks", Delay: 1}
 	card := createProxyCard(node, proxyCardState{}, 0, func() {}, func() {})
 	lines := renderPrimitive(t, card, 40, 4)
 	if !strings.Contains(lines[1], "JPAWS日本06") {
@@ -123,7 +123,7 @@ func TestProxyCardKeepsDelayVisibleWhenNarrow(t *testing.T) {
 	types := []string{"Shadowsocks", "Vmess", "Trojan", "WireGuard"}
 	for _, d := range delays {
 		for _, typ := range types {
-			node := mihomotui.ProxyNode{Name: "🇯🇵AWS日本06 | 电信移动联通推荐", Type: typ, Delay: d.delay}
+			node := core.ProxyNode{Name: "🇯🇵AWS日本06 | 电信移动联通推荐", Type: typ, Delay: d.delay}
 			card := createProxyCard(node, proxyCardState{}, 16, func() {}, func() {})
 			lines := renderPrimitive(t, card, 26, 4)
 			if !strings.Contains(lines[2], d.text) {

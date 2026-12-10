@@ -1,4 +1,4 @@
-package ui
+package widget
 
 import (
 	"testing"
@@ -9,7 +9,7 @@ import (
 
 // dragScrollBar 构造一个可记录跳转的滑动条，总 10 行、可视 4 行。
 func dragScrollBar(calls *[]int) *scrollBar {
-	sb := newScrollBar(
+	sb := NewScrollBar(
 		func() (total, top, height int) { return 10, 0, 4 },
 		func(top int) { *calls = append(*calls, top) },
 	)
@@ -136,7 +136,7 @@ func TestScrollBarClickJumpsAndReleases(t *testing.T) {
 // 内容放得下时不响应任何鼠标操作。
 func TestScrollBarIgnoresInputWhenContentFits(t *testing.T) {
 	var calls []int
-	sb := newScrollBar(
+	sb := NewScrollBar(
 		func() (total, top, height int) { return 2, 0, 4 },
 		func(top int) { calls = append(calls, top) },
 	)

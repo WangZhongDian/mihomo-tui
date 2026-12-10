@@ -1,4 +1,4 @@
-package ui
+package view
 
 import (
 	"bufio"
@@ -13,34 +13,36 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 	"github.com/rivo/uniseg"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/kit"
+	"mihomotui/mihomotui/ui/widget"
 )
 
 // buildSubCardText displays the pools currently exposed to the running mihomo configuration.
 func buildSubCardText() string {
-	cfg := mihomotui.GlobalConfig()
+	cfg := core.GlobalConfig()
 	if len(cfg.SubscriptionPools) == 0 {
-		return "[" + mihomotui.ColorMuted + "]" + T("dashboard.pool.none_running") + "[-]"
+		return "[" + core.ColorMuted + "]" + kit.T("dashboard.pool.none_running") + "[-]"
 	}
-	byID := make(map[string]mihomotui.SubscriptionMeta, len(cfg.Subscriptions))
+	byID := make(map[string]core.SubscriptionMeta, len(cfg.Subscriptions))
 	for _, sub := range cfg.Subscriptions {
 		byID[sub.ID] = sub
 	}
 	var lines []string
 	// 最近一次运行时应用失败时，内核仍在跑上一次成功生成的旧配置，
 	// 首页必须先给出这条结论，避免用户把旧节点误认为当前配置。
-	if status := mihomotui.LastRuntimeApply(); status.HasApplied && !status.Applied {
+	if status := core.LastRuntimeApply(); status.HasApplied && !status.Applied {
 		reason := strings.TrimSpace(status.Error)
 		if reason == "" {
-			reason = T("dashboard.unknown_reason")
+			reason = kit.T("dashboard.unknown_reason")
 		}
-		lines = append(lines, Tf("dashboard.apply_failed", map[string]any{"Stage": status.Stage, "Reason": reason}))
-		lines = append(lines, T("dashboard.apply_failed_hint"), "")
+		lines = append(lines, kit.Tf("dashboard.apply_failed", map[string]any{"Stage": status.Stage, "Reason": reason}))
+		lines = append(lines, kit.T("dashboard.apply_failed_hint"), "")
 	}
 	for _, pool := range cfg.SubscriptionPools {
-		mode := T("dashboard.pool.mode.failover")
-		if pool.Mode == mihomotui.SubscriptionPoolModeMerge {
-			mode = T("dashboard.pool.mode.merge")
+		mode := kit.T("dashboard.pool.mode.failover")
+		if pool.Mode == core.SubscriptionPoolModeMerge {
+			mode = kit.T("dashboard.pool.mode.merge")
 		}
 		state := "[green]●[-]"
 		if pool.Degraded {
@@ -51,15 +53,15 @@ func buildSubCardText() string {
 			// 却不知道成员仍在池里但没有参与运行。
 			state = "[red]■[-]"
 		}
-		lines = append(lines, fmt.Sprintf("%s [::b]%s[-]  (%s)", state, SanitizeDisplayText(pool.Name), mode))
+		lines = append(lines, fmt.Sprintf("%s [::b]%s[-]  (%s)", state, kit.SanitizeDisplayText(pool.Name), mode))
 		availability := cfg.PoolAvailability(pool)
-		if pool.Mode == mihomotui.SubscriptionPoolModeMerge {
-			lines = append(lines, Tf("dashboard.pool.merge_availability", map[string]any{"Available": availability.Available, "Total": availability.Total}))
+		if pool.Mode == core.SubscriptionPoolModeMerge {
+			lines = append(lines, kit.Tf("dashboard.pool.merge_availability", map[string]any{"Available": availability.Available, "Total": availability.Total}))
 		} else if _, ok := byID[pool.ActiveMemberID]; !ok {
-			lines = append(lines, T("dashboard.pool.active_missing"))
+			lines = append(lines, kit.T("dashboard.pool.active_missing"))
 		}
 		if !pool.Enabled {
-			lines = append(lines, T("dashboard.pool.disabled_hint"))
+			lines = append(lines, kit.T("dashboard.pool.disabled_hint"))
 		}
 		// 在池摘要下逐行展示成员，方便从首页直接确认参与运行的订阅源健康和额度。
 		for _, id := range pool.Members {
@@ -67,30 +69,30 @@ func buildSubCardText() string {
 			if !ok {
 				continue
 			}
-			status := T("dashboard.subscription.healthy")
-			if !mihomotui.SubscriptionCacheAvailable(sub) {
-				status = T("dashboard.subscription.unavailable")
+			status := kit.T("dashboard.subscription.healthy")
+			if !core.SubscriptionCacheAvailable(sub) {
+				status = kit.T("dashboard.subscription.unavailable")
 				if sub.FailureCount > 0 {
-					status = Tf("dashboard.subscription.failure_count", map[string]any{"Count": sub.FailureCount})
+					status = kit.Tf("dashboard.subscription.failure_count", map[string]any{"Count": sub.FailureCount})
 				}
 			}
 			current := ""
-			if pool.Mode != mihomotui.SubscriptionPoolModeMerge && id == pool.ActiveMemberID {
-				current = T("dashboard.subscription.current")
+			if pool.Mode != core.SubscriptionPoolModeMerge && id == pool.ActiveMemberID {
+				current = kit.T("dashboard.subscription.current")
 			}
-			line := fmt.Sprintf("  • %s%s · %s", SanitizeDisplayText(sub.Name), current, status)
+			line := fmt.Sprintf("  • %s%s · %s", kit.SanitizeDisplayText(sub.Name), current, status)
 			if remaining := subscriptionRemainingText(sub); remaining != "" {
-				line += " · " + T("dashboard.subscription.remaining") + " " + remaining
+				line += " · " + kit.T("dashboard.subscription.remaining") + " " + remaining
 			}
 			lines = append(lines, line)
 		}
 		if pool.Degraded && pool.LastSwitchReason != "" {
 			// 切换原因里可能含节点名（带方括号），必须转义否则会被 tview 当成标签吞掉。
-			lines = append(lines, "  "+T("dashboard.pool.degraded")+": "+SanitizeDisplayText(pool.LastSwitchReason))
+			lines = append(lines, "  "+kit.T("dashboard.pool.degraded")+": "+kit.SanitizeDisplayText(pool.LastSwitchReason))
 		}
 	}
 	if len(lines) == 0 {
-		return "[" + mihomotui.ColorMuted + "]" + T("dashboard.pool.none_enabled") + "[-]"
+		return "[" + core.ColorMuted + "]" + kit.T("dashboard.pool.none_enabled") + "[-]"
 	}
 	return strings.Join(lines, "\n")
 }
@@ -112,7 +114,7 @@ func trafficRow(label, color, value, spark string, labelWidth, valueWidth int) s
 	valuePad := max(valueWidth-uniseg.StringWidth(value), 0)
 
 	var sb strings.Builder
-	sb.WriteString(" [" + mihomotui.ColorMuted + "]" + label)
+	sb.WriteString(" [" + core.ColorMuted + "]" + label)
 	sb.WriteString(strings.Repeat(" ", labelPad))
 	sb.WriteString("[-]  ")
 	sb.WriteString(strings.Repeat(" ", valuePad))
@@ -137,9 +139,9 @@ func trafficRow(label, color, value, spark string, labelWidth, valueWidth int) s
 // 上行的柱顶和下行的柱底视觉上连成一片，分不清属于哪一行。
 func buildTrafficText(up, down, totalMB float64, upSamples, downSamples []float64) string {
 	labels := []string{
-		T("dashboard.traffic.row.up"),
-		T("dashboard.traffic.row.down"),
-		T("dashboard.traffic.row.total"),
+		kit.T("dashboard.traffic.row.up"),
+		kit.T("dashboard.traffic.row.down"),
+		kit.T("dashboard.traffic.row.total"),
 	}
 	values := []string{
 		fmt.Sprintf("%.2f KB/s", up),
@@ -159,13 +161,13 @@ func buildTrafficText(up, down, totalMB float64, upSamples, downSamples []float6
 	}
 
 	rows := []string{
-		trafficRow(labels[0], mihomotui.ColorInfo, values[0], RenderSparkline(upSamples, width), labelWidth, valueWidth),
+		trafficRow(labels[0], core.ColorInfo, values[0], widget.RenderSparkline(upSamples, width), labelWidth, valueWidth),
 		// 每两条数值行之间都留一个空行：块字符贴着行底对齐，
 		// 相邻时上行柱顶会和下行柱底连成一片，分不清属于哪一行。
 		"",
-		trafficRow(labels[1], mihomotui.ColorAccentAlt, values[1], RenderSparkline(downSamples, width), labelWidth, valueWidth),
+		trafficRow(labels[1], core.ColorAccentAlt, values[1], widget.RenderSparkline(downSamples, width), labelWidth, valueWidth),
 		"",
-		trafficRow(labels[2], mihomotui.ColorWarn, values[2], "", labelWidth, valueWidth),
+		trafficRow(labels[2], core.ColorWarn, values[2], "", labelWidth, valueWidth),
 	}
 	return strings.Join(rows, "\n")
 }
@@ -183,8 +185,8 @@ const (
 type trafficStreamState struct {
 	totalUp   float64
 	totalDown float64
-	upRing    *trafficRing
-	downRing  *trafficRing
+	upRing    *widget.TrafficRing
+	downRing  *widget.TrafficRing
 }
 
 // consumeTrafficStream 消费一次流量流，直到连接断开或 ctx 取消。
@@ -194,7 +196,7 @@ type trafficStreamState struct {
 // 抽成回调而不是直接依赖 *tview.Application，是因为 QueueUpdateDraw 在
 // app.Run() 之前会永久阻塞，导致该函数无法被单测覆盖。
 func consumeTrafficStream(ctx context.Context, queue func(func()), statsCard *tview.TextView, state *trafficStreamState) (received bool, err error) {
-	api, err := mihomotui.GetMihomoAPI()
+	api, err := core.GetMihomoAPI()
 	if err != nil {
 		return false, fmt.Errorf("获取 mihomo API 客户端: %w", err)
 	}
@@ -283,7 +285,7 @@ func consumeTrafficStream(ctx context.Context, queue func(func()), statsCard *tv
 	return received, errors.New("流量流已关闭")
 }
 
-func subscriptionRemainingText(sub mihomotui.SubscriptionMeta) string {
+func subscriptionRemainingText(sub core.SubscriptionMeta) string {
 	remaining := sub.RemainingBytes
 	if remaining <= 0 && sub.TotalBytes > 0 {
 		remaining = sub.TotalBytes - sub.UploadBytes - sub.DownloadBytes
@@ -294,18 +296,18 @@ func subscriptionRemainingText(sub mihomotui.SubscriptionMeta) string {
 	return fmt.Sprintf("%.2fGB", float64(remaining)/(1024*1024*1024))
 }
 
-func subscriptionQuotaText(sub mihomotui.SubscriptionMeta) string {
+func subscriptionQuotaText(sub core.SubscriptionMeta) string {
 	if sub.RemainingBytes > 0 && sub.TotalBytes == 0 {
-		return T("dashboard.subscription.remaining") + fmt.Sprintf(" %.2fGB", float64(sub.RemainingBytes)/(1024*1024*1024))
+		return kit.T("dashboard.subscription.remaining") + fmt.Sprintf(" %.2fGB", float64(sub.RemainingBytes)/(1024*1024*1024))
 	}
 	if sub.TotalGB > 0 {
 		return fmt.Sprintf("%.2fGB / %.2fGB", sub.UsedGB, sub.TotalGB)
 	}
-	return T("dashboard.subscription.metadata_invalid")
+	return kit.T("dashboard.subscription.metadata_invalid")
 }
 
 // NewDashboard 创建首页仪表盘页面
-func NewDashboard(app *tview.Application) (Page, func()) {
+func NewDashboard(app *tview.Application) (kit.Page, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	// 根级 Pages 容器，用于覆盖全屏弹窗（卡片回调需要它，因此先创建）
@@ -313,7 +315,7 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 	rootPages.Focus(func(p tview.Primitive) { app.SetFocus(p) })
 
 	showModal := func(title, message string) {
-		ShowAlertModal(app, rootPages, title, message)
+		widget.ShowAlertModal(app, rootPages, title, message)
 	}
 
 	// 订阅信息卡片
@@ -321,22 +323,22 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 		SetText(buildSubCardText()).
 		SetDynamicColors(true)
 	subCard.SetBorder(true).
-		SetTitle(" "+T("dashboard.pool.title")+" ").
+		SetTitle(" "+kit.T("dashboard.pool.title")+" ").
 		SetTitleAlign(tview.AlignLeft).
 		SetBorderPadding(0, 0, 1, 1)
 
 	// 当前节点卡片（动态更新）
 	nodeCard := tview.NewTextView().
-		SetText(T("dashboard.node.initial")).
+		SetText(kit.T("dashboard.node.initial")).
 		SetDynamicColors(true)
 	nodeCard.SetBorder(true).
-		SetTitle(" "+T("dashboard.node.title")+" ").
+		SetTitle(" "+kit.T("dashboard.node.title")+" ").
 		SetTitleAlign(tview.AlignLeft).
 		SetBorderPadding(0, 0, 1, 1)
 
 	updateNodeCard := func() {
 		go func() {
-			api, err := mihomotui.GetMihomoAPI()
+			api, err := core.GetMihomoAPI()
 			if err != nil {
 				return
 			}
@@ -345,11 +347,11 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 				return
 			}
 
-			cfg := mihomotui.GlobalConfig()
+			cfg := core.GlobalConfig()
 			proxyMode := cfg.ProxyMode
 
 			// 构建 group 查找映射
-			groupMap := make(map[string]*mihomotui.ProxyGroup, len(groups))
+			groupMap := make(map[string]*core.ProxyGroup, len(groups))
 			for i := range groups {
 				groupMap[groups[i].Name] = &groups[i]
 			}
@@ -358,11 +360,11 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 
 			switch proxyMode {
 			case "direct":
-				text = T("dashboard.node.direct")
+				text = kit.T("dashboard.node.direct")
 			case "global":
 				group := groupMap["GLOBAL"]
 				if group != nil && len(group.Nodes) > 0 {
-					var activeNode *mihomotui.ProxyNode
+					var activeNode *core.ProxyNode
 					if group.Now != "" {
 						for i := range group.Nodes {
 							if group.Nodes[i].Name == group.Now {
@@ -374,19 +376,19 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 					if activeNode == nil {
 						activeNode = &group.Nodes[0]
 					}
-					delayColor := DelayColor(activeNode.Delay)
-					delayText := DelayText(activeNode.Delay)
+					delayColor := widget.DelayColor(activeNode.Delay)
+					delayText := widget.DelayText(activeNode.Delay)
 					// 节点/策略组名来自订阅，可能含国旗 emoji：按显示宽度归一化，
 					// 否则部分终端会把国旗渲染成 4 格并与后面的文字重叠。
-					nodeName := SanitizeDisplayText(activeNode.Name)
-					nodeType := SanitizeDisplayText(activeNode.Type)
-					groupLabel := SanitizeDisplayText(group.Name)
-					text = Tf("dashboard.node.active", map[string]any{
-						"Color": mihomotui.ColorOK, "Node": nodeName, "Type": nodeType, "Group": groupLabel,
-						"DelayColor": delayColor, "Delay": delayText,
+					nodeName := kit.SanitizeDisplayText(activeNode.Name)
+					nodeType := kit.SanitizeDisplayText(activeNode.Type)
+					groupLabel := kit.SanitizeDisplayText(group.Name)
+					text = kit.Tf("dashboard.node.active", map[string]any{
+						"Color": core.ColorOK, "Node": nodeName, "Type": nodeType, "Group": groupLabel,
+						"widget.DelayColor": delayColor, "Delay": delayText,
 					})
 				} else {
-					text = T("dashboard.node.global_empty")
+					text = kit.T("dashboard.node.global_empty")
 				}
 			default: // rule 及其他模式
 				groupName := cfg.DefaultProxyGroup
@@ -406,12 +408,12 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 
 				// Fallback / LoadBalance 不显示当前节点
 				if group.Type == "Fallback" || group.Type == "LoadBalance" {
-					text = Tf("dashboard.node.automatic", map[string]any{
-						"Color": mihomotui.ColorOK,
-						"Group": SanitizeDisplayText(group.Name), "Type": SanitizeDisplayText(group.Type),
+					text = kit.Tf("dashboard.node.automatic", map[string]any{
+						"Color": core.ColorOK,
+						"Group": kit.SanitizeDisplayText(group.Name), "Type": kit.SanitizeDisplayText(group.Type),
 					})
 				} else {
-					var activeNode *mihomotui.ProxyNode
+					var activeNode *core.ProxyNode
 					if group.Now != "" {
 						for i := range group.Nodes {
 							if group.Nodes[i].Name == group.Now {
@@ -427,17 +429,17 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 						return
 					}
 
-					delayColor := DelayColor(activeNode.Delay)
-					delayText := DelayText(activeNode.Delay)
+					delayColor := widget.DelayColor(activeNode.Delay)
+					delayText := widget.DelayText(activeNode.Delay)
 
 					// 节点/策略组名来自订阅，可能含国旗 emoji：按显示宽度归一化，
 					// 否则部分终端会把国旗渲染成 4 格并与后面的文字重叠。
-					nodeName := SanitizeDisplayText(activeNode.Name)
-					nodeType := SanitizeDisplayText(activeNode.Type)
-					groupLabel := SanitizeDisplayText(group.Name)
-					text = Tf("dashboard.node.active", map[string]any{
-						"Color": mihomotui.ColorOK, "Node": nodeName, "Type": nodeType, "Group": groupLabel,
-						"DelayColor": delayColor, "Delay": delayText,
+					nodeName := kit.SanitizeDisplayText(activeNode.Name)
+					nodeType := kit.SanitizeDisplayText(activeNode.Type)
+					groupLabel := kit.SanitizeDisplayText(group.Name)
+					text = kit.Tf("dashboard.node.active", map[string]any{
+						"Color": core.ColorOK, "Node": nodeName, "Type": nodeType, "Group": groupLabel,
+						"widget.DelayColor": delayColor, "Delay": delayText,
 					})
 				}
 			}
@@ -455,10 +457,10 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 	modeCard, refreshModeCard := newProxyModeCard(app)
 	// 流量统计卡片
 	statsCard := tview.NewTextView().
-		SetText(T("dashboard.traffic.initial")).
+		SetText(kit.T("dashboard.traffic.initial")).
 		SetDynamicColors(true)
 	statsCard.SetBorder(true).
-		SetTitle(" "+T("dashboard.traffic.title")+" ").
+		SetTitle(" "+kit.T("dashboard.traffic.title")+" ").
 		SetTitleAlign(tview.AlignLeft).
 		SetBorderPadding(0, 0, 1, 1)
 
@@ -492,8 +494,8 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 		time.Sleep(1 * time.Second)
 		updateNodeCard()
 		state := &trafficStreamState{
-			upRing:   newTrafficRing(trafficSparklineSamples),
-			downRing: newTrafficRing(trafficSparklineSamples),
+			upRing:   widget.NewTrafficRing(trafficSparklineSamples),
+			downRing: widget.NewTrafficRing(trafficSparklineSamples),
 		}
 		backoff := trafficReconnectMinBackoff
 		for {
@@ -504,7 +506,7 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 			}
 			received, err := consumeTrafficStream(ctx, func(f func()) { app.QueueUpdateDraw(f) }, statsCard, state)
 			if err != nil {
-				mihomotui.Warnf("流量流中断: %v（%s 后重连）", err, backoff)
+				core.Warnf("流量流中断: %v（%s 后重连）", err, backoff)
 			}
 			if received {
 				// 收到过数据说明连接确实是通的，重置退避避免抖动后长时间空等。
@@ -521,7 +523,7 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 
 	// 定时刷新节点卡片
 	go func() {
-		ticker := time.NewTicker(mihomotui.DefaultRefreshInterval)
+		ticker := time.NewTicker(core.DefaultRefreshInterval)
 		defer ticker.Stop()
 		for {
 			select {
@@ -530,7 +532,7 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 			case <-ticker.C:
 				updateNodeCard()
 				// 同步 daemon 的运行时应用结果，使"配置未生效"提示能随状态变化。
-				if client, cerr := mihomotui.GetIPCClient(); cerr == nil {
+				if client, cerr := core.GetIPCClient(); cerr == nil {
 					_, _ = client.IPCGetMihomoStatus()
 				}
 				app.QueueUpdateDraw(func() { subCard.SetText(buildSubCardText()) })
@@ -545,7 +547,7 @@ func NewDashboard(app *tview.Application) (Page, func()) {
 		updateNodeCard()
 	}
 
-	page := &pageWrapper{Primitive: rootPages, ctx: ctx, cancel: cancel}
+	page := &kit.PageWrapper{Primitive: rootPages, Context: ctx, Cancel: cancel}
 	return page, refresh
 }
 
@@ -559,69 +561,69 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 	resText := tview.NewTextView().
 		SetDynamicColors(true)
 
-	actionBtn := tview.NewButton(" " + T("dashboard.kernel.start") + " ")
+	actionBtn := tview.NewButton(" " + kit.T("dashboard.kernel.start") + " ")
 	actionBtn.SetBorder(false)
-	resBtn := tview.NewButton(" " + T("dashboard.resources.download") + " ")
+	resBtn := tview.NewButton(" " + kit.T("dashboard.resources.download") + " ")
 	resBtn.SetBorder(false)
 
 	isRunning := false
 	pid := 0
 	installedVersion := ""
-	resourceInfos := []mihomotui.ExternalResourceInfo{}
+	resourceInfos := []core.ExternalResourceInfo{}
 	launchMode := ""
 
 	updateResText := func() {
 		var sb strings.Builder
-		sb.WriteString("[::b] " + T("dashboard.resources.title") + "[-:-:-]\n")
+		sb.WriteString("[::b] " + kit.T("dashboard.resources.title") + "[-:-:-]\n")
 		allExist := true
 		for _, r := range resourceInfos {
 			if r.Exists {
-				fmt.Fprintf(&sb, " ["+mihomotui.ColorOK+"]●[-] %s  %s\n",
-					r.Name, mihomotui.FormatSize(r.Size))
+				fmt.Fprintf(&sb, " ["+core.ColorOK+"]●[-] %s  %s\n",
+					r.Name, core.FormatSize(r.Size))
 			} else {
-				fmt.Fprintf(&sb, " ["+mihomotui.ColorMuted+"]○[-] %s  "+T("dashboard.resources.not_downloaded")+"\n", r.Name)
+				fmt.Fprintf(&sb, " ["+core.ColorMuted+"]○[-] %s  "+kit.T("dashboard.resources.not_downloaded")+"\n", r.Name)
 				allExist = false
 			}
 		}
 		resText.SetText(sb.String())
 		if allExist {
-			resBtn.SetLabel(" " + T("dashboard.resources.update") + " ")
+			resBtn.SetLabel(" " + kit.T("dashboard.resources.update") + " ")
 		} else {
-			resBtn.SetLabel(" " + T("dashboard.resources.download") + " ")
+			resBtn.SetLabel(" " + kit.T("dashboard.resources.download") + " ")
 		}
 	}
 
 	modeText := func() string {
 		if launchMode == "embedded" {
-			return "[" + mihomotui.ColorInfo + "]" + T("dashboard.kernel.embedded") + "[-]"
+			return "[" + core.ColorInfo + "]" + kit.T("dashboard.kernel.embedded") + "[-]"
 		}
-		return "[" + mihomotui.ColorWarn + "]" + T("dashboard.kernel.standalone") + "[-]"
+		return "[" + core.ColorWarn + "]" + kit.T("dashboard.kernel.standalone") + "[-]"
 	}
 
 	updateStatus := func() {
 		var binaryStatus string
 		if installedVersion != "" {
-			binaryStatus = Tf("dashboard.kernel.installed", map[string]any{"Color": mihomotui.ColorOK, "Version": installedVersion})
+			binaryStatus = kit.Tf("dashboard.kernel.installed", map[string]any{"Color": core.ColorOK, "Version": installedVersion})
 		} else {
-			binaryStatus = "[" + mihomotui.ColorMuted + "]○[-] " + T("dashboard.kernel.not_installed")
+			binaryStatus = "[" + core.ColorMuted + "]○[-] " + kit.T("dashboard.kernel.not_installed")
 		}
 		if isRunning {
-			statusText.SetText(Tf("dashboard.kernel.running", map[string]any{
-				"Color": mihomotui.ColorOK, "Mode": modeText(), "PID": pid, "Binary": binaryStatus,
+			statusText.SetText(kit.Tf("dashboard.kernel.running", map[string]any{
+				"Color": core.ColorOK, "Mode": modeText(), "PID": pid, "Binary": binaryStatus,
 			}))
-			actionBtn.SetLabel(" " + T("dashboard.kernel.stop") + " ")
+			actionBtn.SetLabel(" " + kit.T("dashboard.kernel.stop") + " ")
 		} else {
-			statusText.SetText(Tf("dashboard.kernel.stopped", map[string]any{
-				"Color": mihomotui.ColorMuted, "Mode": modeText(), "Binary": binaryStatus,
+			statusText.SetText(kit.Tf("dashboard.kernel.stopped", map[string]any{
+				"Color": core.ColorMuted, "Mode": modeText(), "Binary": binaryStatus,
 			}))
-			actionBtn.SetLabel(" " + T("dashboard.kernel.start") + " ")
+			actionBtn.SetLabel(" " + kit.T("dashboard.kernel.start") + " ")
 		}
 		updateResText()
 	}
 
 	refreshStatus := func() {
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err != nil {
 				return
 			}
@@ -649,39 +651,39 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 
 	actionBtn.SetSelectedFunc(func() {
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err != nil {
 				app.QueueUpdateDraw(func() {
-					showModal(T("dashboard.connection_failed"), err.Error())
+					showModal(kit.T("dashboard.connection_failed"), err.Error())
 				})
 				return
 			}
 			if isRunning {
 				if err := client.IPCStopMihomo(); err != nil {
 					app.QueueUpdateDraw(func() {
-						showModal(T("dashboard.kernel.stop_failed"), err.Error())
+						showModal(kit.T("dashboard.kernel.stop_failed"), err.Error())
 					})
 					return
 				}
 				// 内核停掉后代理端口不再监听：同步关闭系统代理，
 				// 否则新开终端会拿到指向死端口的变量。
-				disabled, derr := mihomotui.DisableSystemProxyOnKernelStop()
+				disabled, derr := core.DisableSystemProxyOnKernelStop()
 				if derr != nil {
-					mihomotui.Warnf("停止内核后关闭系统代理失败: %v", derr)
+					core.Warnf("停止内核后关闭系统代理失败: %v", derr)
 				}
 				if onKernelStopped != nil {
 					app.QueueUpdateDraw(onKernelStopped)
 				}
 				if disabled {
 					app.QueueUpdateDraw(func() {
-						showModal(T("dashboard.kernel.stopped_title"), T("dashboard.kernel.proxy_auto_disabled")+"\n\n"+
-							mihomotui.SystemProxyClearHint())
+						showModal(kit.T("dashboard.kernel.stopped_title"), kit.T("dashboard.kernel.proxy_auto_disabled")+"\n\n"+
+							core.SystemProxyClearHint())
 					})
 				}
 			} else {
 				if err := client.IPCStartMihomo(); err != nil {
 					app.QueueUpdateDraw(func() {
-						showModal(T("dashboard.kernel.start_failed"), err.Error())
+						showModal(kit.T("dashboard.kernel.start_failed"), err.Error())
 					})
 					return
 				}
@@ -694,7 +696,7 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 	externalManualHelp := func(cause error) string {
 		var sb strings.Builder
 		sb.WriteString(cause.Error())
-		sb.WriteString("\n\n" + T("dashboard.resources.manual_help"))
+		sb.WriteString("\n\n" + kit.T("dashboard.resources.manual_help"))
 		for _, resource := range resourceInfos {
 			if resource.Path == "" {
 				continue
@@ -707,21 +709,21 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 	resBtn.SetSelectedFunc(func() {
 		go func() {
 			app.QueueUpdateDraw(func() {
-				resBtn.SetLabel(" " + T("dashboard.resources.downloading") + " ")
+				resBtn.SetLabel(" " + kit.T("dashboard.resources.downloading") + " ")
 			})
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err == nil {
 				err = client.IPCDownloadExternalResources()
 			}
 			if err != nil {
 				app.QueueUpdateDraw(func() {
-					showModal(T("dashboard.resources.download_failed"), externalManualHelp(err))
+					showModal(kit.T("dashboard.resources.download_failed"), externalManualHelp(err))
 					updateResText()
 				})
 				return
 			}
 			app.QueueUpdateDraw(func() {
-				showModal(T("dashboard.resources.download_succeeded"), T("dashboard.resources.updated"))
+				showModal(kit.T("dashboard.resources.download_succeeded"), kit.T("dashboard.resources.updated"))
 				updateResText()
 			})
 		}()
@@ -737,7 +739,7 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 		AddItem(statusText, 0, 1, false).
 		AddItem(resText, 0, 1, false).
 		AddItem(buttons, 1, 0, true)
-	card.SetBorder(true).SetTitle(" "+T("dashboard.kernel.title")+" ").SetBorderPadding(0, 0, 1, 1)
+	card.SetBorder(true).SetTitle(" "+kit.T("dashboard.kernel.title")+" ").SetBorderPadding(0, 0, 1, 1)
 	card.SetBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 
 	// 定时刷新状态
@@ -771,56 +773,56 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 
 	content := tview.NewTextView().SetDynamicColors(true)
 
-	tabProxy := tview.NewButton(" ■ " + T("dashboard.network.system_proxy") + " ")
+	tabProxy := tview.NewButton(" ■ " + kit.T("dashboard.network.system_proxy") + " ")
 	tabProxy.SetBorder(false)
-	tabTun := tview.NewButton(" □ " + T("dashboard.network.tun") + " ")
+	tabTun := tview.NewButton(" □ " + kit.T("dashboard.network.tun") + " ")
 	tabTun.SetBorder(false)
 
 	statusIndicator := tview.NewTextView().SetDynamicColors(true)
-	toggleBtn := tview.NewButton(" " + T("dashboard.network.disable") + " ")
+	toggleBtn := tview.NewButton(" " + kit.T("dashboard.network.disable") + " ")
 	toggleBtn.SetBorder(false)
 
 	update := func() {
-		cfg := mihomotui.GlobalConfig()
+		cfg := core.GlobalConfig()
 		// 系统代理开关是本用户偏好，读取本地客户端偏好而非 daemon 配置
-		proxyEnabled := mihomotui.GetSystemProxyPreference()
+		proxyEnabled := core.GetSystemProxyPreference()
 		tunEnabled := cfg.System.TUN
 		if activeTab == 0 {
-			tabProxy.SetLabel(" ■ " + T("dashboard.network.system_proxy") + " ")
-			tabTun.SetLabel(" □ " + T("dashboard.network.tun") + " ")
+			tabProxy.SetLabel(" ■ " + kit.T("dashboard.network.system_proxy") + " ")
+			tabTun.SetLabel(" □ " + kit.T("dashboard.network.tun") + " ")
 			if proxyEnabled {
-				content.SetText(T("dashboard.network.proxy_enabled"))
-				statusIndicator.SetText(" [" + mihomotui.ColorOK + "::b]●[-:-:-] " + T("dashboard.status.running") + " ")
-				toggleBtn.SetLabel(" " + T("dashboard.network.disable") + " ")
+				content.SetText(kit.T("dashboard.network.proxy_enabled"))
+				statusIndicator.SetText(" [" + core.ColorOK + "::b]●[-:-:-] " + kit.T("dashboard.status.running") + " ")
+				toggleBtn.SetLabel(" " + kit.T("dashboard.network.disable") + " ")
 			} else {
-				content.SetText(T("dashboard.network.proxy_disabled"))
-				statusIndicator.SetText(" [" + mihomotui.ColorMuted + "]○[-:-:-] " + T("dashboard.status.stopped") + " ")
-				toggleBtn.SetLabel(" " + T("dashboard.network.enable") + " ")
+				content.SetText(kit.T("dashboard.network.proxy_disabled"))
+				statusIndicator.SetText(" [" + core.ColorMuted + "]○[-:-:-] " + kit.T("dashboard.status.stopped") + " ")
+				toggleBtn.SetLabel(" " + kit.T("dashboard.network.enable") + " ")
 			}
 		} else {
-			tabProxy.SetLabel(" □ " + T("dashboard.network.system_proxy") + " ")
-			tabTun.SetLabel(" ■ " + T("dashboard.network.tun") + " ")
+			tabProxy.SetLabel(" □ " + kit.T("dashboard.network.system_proxy") + " ")
+			tabTun.SetLabel(" ■ " + kit.T("dashboard.network.tun") + " ")
 			if tunEnabled {
-				content.SetText(T("dashboard.network.tun_enabled"))
-				statusIndicator.SetText(" [" + mihomotui.ColorOK + "::b]●[-:-:-] " + T("dashboard.status.running") + " ")
-				toggleBtn.SetLabel(" " + T("dashboard.network.disable") + " ")
+				content.SetText(kit.T("dashboard.network.tun_enabled"))
+				statusIndicator.SetText(" [" + core.ColorOK + "::b]●[-:-:-] " + kit.T("dashboard.status.running") + " ")
+				toggleBtn.SetLabel(" " + kit.T("dashboard.network.disable") + " ")
 			} else {
 				var msg string
 				if !daemonIsRoot {
-					msg = T("dashboard.network.tun_disabled_root_required_prefix") + mihomotui.ColorError + T("dashboard.network.tun_disabled_root_required_suffix")
+					msg = kit.T("dashboard.network.tun_disabled_root_required_prefix") + core.ColorError + kit.T("dashboard.network.tun_disabled_root_required_suffix")
 				} else {
-					msg = T("dashboard.network.tun_disabled")
+					msg = kit.T("dashboard.network.tun_disabled")
 				}
 				content.SetText(msg)
-				statusIndicator.SetText(" [" + mihomotui.ColorMuted + "]○[-:-:-] " + T("dashboard.status.stopped") + " ")
-				toggleBtn.SetLabel(" " + T("dashboard.network.enable") + " ")
+				statusIndicator.SetText(" [" + core.ColorMuted + "]○[-:-:-] " + kit.T("dashboard.status.stopped") + " ")
+				toggleBtn.SetLabel(" " + kit.T("dashboard.network.enable") + " ")
 			}
 		}
 	}
 
 	// 异步获取守护进程权限信息
 	go func() {
-		client, err := mihomotui.GetIPCClient()
+		client, err := core.GetIPCClient()
 		if err != nil {
 			return
 		}
@@ -849,18 +851,18 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 		if systemProxyTab {
 			// 系统代理是当前 TUI 用户的本地偏好：写本用户环境变量 + 本地偏好文件，
 			// 不写入 daemon 全局配置，避免多用户共享 daemon 时互相覆盖。
-			enable := !mihomotui.GetSystemProxyPreference()
-			toggleSystemProxy(app, pages, enable, update)
+			enable := !core.GetSystemProxyPreference()
+			ToggleSystemProxy(app, pages, enable, update)
 			return
 		}
-		current := mihomotui.GlobalConfig()
+		current := core.GlobalConfig()
 		enable := !current.System.TUN
 		go func() {
 			// 基于服务端最新配置提交单字段变更，避免整份覆盖并发修改
-			if _, err := mihomotui.MutateServerConfig(func(cfg *mihomotui.Config) {
+			if _, err := core.MutateServerConfig(func(cfg *core.Config) {
 				cfg.System.TUN = enable
 			}); err != nil {
-				mihomotui.Warnf("网络设置同步失败: %v", err)
+				core.Warnf("网络设置同步失败: %v", err)
 			}
 			if app != nil {
 				app.QueueUpdateDraw(update)
@@ -883,7 +885,7 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 		AddItem(content, 0, 1, false).
 		AddItem(bottom, 1, 0, true)
 
-	card.SetBorder(true).SetTitle(" "+T("dashboard.network.title")+" ").SetBorderPadding(0, 0, 1, 1)
+	card.SetBorder(true).SetTitle(" "+kit.T("dashboard.network.title")+" ").SetBorderPadding(0, 0, 1, 1)
 	card.SetBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 
 	return card, update
@@ -891,15 +893,15 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 
 // newProxyModeCard 创建可交互的代理模式卡片
 func newProxyModeCard(app *tview.Application) (tview.Primitive, func()) {
-	modes := []string{T("dashboard.mode.rule"), T("dashboard.mode.global"), T("dashboard.mode.direct")}
+	modes := []string{kit.T("dashboard.mode.rule"), kit.T("dashboard.mode.global"), kit.T("dashboard.mode.direct")}
 	modeValues := []string{"rule", "global", "direct"}
 	descriptions := []string{
-		T("dashboard.mode.rule_description"),
-		T("dashboard.mode.global_description"),
-		T("dashboard.mode.direct_description"),
+		kit.T("dashboard.mode.rule_description"),
+		kit.T("dashboard.mode.global_description"),
+		kit.T("dashboard.mode.direct_description"),
 	}
 
-	cfg := mihomotui.GlobalConfig()
+	cfg := core.GlobalConfig()
 	activeMode := 0
 	for i, v := range modeValues {
 		if cfg.ProxyMode == v {
@@ -921,7 +923,7 @@ func newProxyModeCard(app *tview.Application) (tview.Primitive, func()) {
 			if i == activeMode {
 				tv.SetText(fmt.Sprintf("[white:blue:b] ▶ %s [-:-:-]", modes[i]))
 			} else {
-				tv.SetText(fmt.Sprintf("["+mihomotui.ColorMuted+"]   %s [-]", modes[i]))
+				tv.SetText(fmt.Sprintf("["+core.ColorMuted+"]   %s [-]", modes[i]))
 			}
 		}
 		content.SetText(descriptions[activeMode])
@@ -935,17 +937,17 @@ func newProxyModeCard(app *tview.Application) (tview.Primitive, func()) {
 		tv.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
 			if action == tview.MouseLeftClick {
 				mode := modeValues[idx]
-				if mode == mihomotui.GlobalConfig().ProxyMode {
+				if mode == core.GlobalConfig().ProxyMode {
 					return action, event // 模式未变化，不触发保存
 				}
 				activeMode = idx
 				update()
 				go func() {
 					// 基于服务端最新配置提交单字段变更，避免整份覆盖并发修改
-					if _, err := mihomotui.MutateServerConfig(func(cfg *mihomotui.Config) {
+					if _, err := core.MutateServerConfig(func(cfg *core.Config) {
 						cfg.ProxyMode = mode
 					}); err != nil {
-						mihomotui.Warnf("切换代理模式失败: %v", err)
+						core.Warnf("切换代理模式失败: %v", err)
 						// 保存失败：从本地缓存恢复显示为当前生效模式
 						if app != nil {
 							app.QueueUpdateDraw(refresh)
@@ -964,11 +966,11 @@ func newProxyModeCard(app *tview.Application) (tview.Primitive, func()) {
 	card := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(tabs, 1, 0, true).
 		AddItem(content, 0, 1, false)
-	card.SetBorder(true).SetTitle(" "+T("dashboard.mode.title")+" ").SetBorderPadding(0, 0, 1, 1)
+	card.SetBorder(true).SetTitle(" "+kit.T("dashboard.mode.title")+" ").SetBorderPadding(0, 0, 1, 1)
 	card.SetBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 
 	refresh = func() {
-		cfg := mihomotui.GlobalConfig()
+		cfg := core.GlobalConfig()
 		for i, v := range modeValues {
 			if cfg.ProxyMode == v {
 				activeMode = i

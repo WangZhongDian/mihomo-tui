@@ -1,4 +1,4 @@
-package ui
+package view
 
 import (
 	"strings"
@@ -7,11 +7,12 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/kit"
 )
 
 // cardText 渲染卡片并返回全部行的拼接文本，用于断言状态符号。
-func cardText(t *testing.T, node mihomotui.ProxyNode, st proxyCardState) string {
+func cardText(t *testing.T, node core.ProxyNode, st proxyCardState) string {
 	t.Helper()
 	card := createProxyCard(node, st, 20, func() {}, func() {})
 	return strings.Join(renderPrimitive(t, card, 30, 4), "\n")
@@ -21,7 +22,7 @@ func cardText(t *testing.T, node mihomotui.ProxyNode, st proxyCardState) string 
 // 这是用户报告的核心缺陷：两者样式相同，无法分辨"正在用哪个"。
 func TestCardSelectedAndFocusedAreDistinct(t *testing.T) {
 	useTestLanguage(t, "zh-CN")
-	n := mihomotui.ProxyNode{Name: "节点A", Type: "Trojan", Delay: 80}
+	n := core.ProxyNode{Name: "节点A", Type: "Trojan", Delay: 80}
 
 	selected := cardText(t, n, proxyCardState{Selected: true})
 	focused := cardText(t, n, proxyCardState{Focused: true})
@@ -56,7 +57,7 @@ func TestCardSelectedAndFocusedAreDistinct(t *testing.T) {
 // 否则用户把光标停在当前节点上就看不到 ✓ 了。
 func TestCardSelectedWinsOverFocused(t *testing.T) {
 	useTestLanguage(t, "zh-CN")
-	n := mihomotui.ProxyNode{Name: "节点A", Type: "Trojan", Delay: 80}
+	n := core.ProxyNode{Name: "节点A", Type: "Trojan", Delay: 80}
 
 	both := cardText(t, n, proxyCardState{Selected: true, Focused: true})
 	onlySelected := cardText(t, n, proxyCardState{Selected: true})
@@ -71,7 +72,7 @@ func TestCardSelectedWinsOverFocused(t *testing.T) {
 // 悬停只在既非选中也非焦点时才生效，避免盖掉更重要的状态。
 func TestCardHoverDoesNotOverrideStrongerStates(t *testing.T) {
 	useTestLanguage(t, "zh-CN")
-	n := mihomotui.ProxyNode{Name: "节点A", Type: "Trojan", Delay: 80}
+	n := core.ProxyNode{Name: "节点A", Type: "Trojan", Delay: 80}
 
 	hover := cardText(t, n, proxyCardState{Hovered: true})
 	plain := cardText(t, n, proxyCardState{})
@@ -99,7 +100,7 @@ func TestApplyServerGroupsKeepsCursor(t *testing.T) {
 	state.cursorName = "nD"
 
 	// 服务端返回同名节点但顺序变化、延迟更新。
-	incoming := []mihomotui.ProxyGroup{testGroup("G", "nA",
+	incoming := []core.ProxyGroup{testGroup("G", "nA",
 		node("nA", 90), node("nD", 95), node("nB", 96),
 		node("nC", 97), node("nE", 98), node("nF", 99))}
 	state.applyServerGroups(incoming)
@@ -192,11 +193,11 @@ func TestSignatureIncludesHover(t *testing.T) {
 // 这里守的是一个真实踩过的坑：早先想用页面级 SetDrawFunc 采集矩形，
 // 但那早于子项布局，读到的全是 (0,0)，导致每次悬停都命中第一张卡。
 func TestNamedCardWritesRealRectOnDraw(t *testing.T) {
-	applyTheme()
+	kit.ApplyTheme()
 	useTestLanguage(t, "zh-CN")
 
 	state := &proxyViewState{}
-	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G", "nA",
+	state.applyServerGroups([]core.ProxyGroup{testGroup("G", "nA",
 		node("nA", 10), node("nB", 20), node("nC", 30), node("nD", 40))})
 
 	nodesFlex := tview.NewFlex().SetDirection(tview.FlexRow)
@@ -248,7 +249,7 @@ func TestNamedCardWritesRealRectOnDraw(t *testing.T) {
 // 返回 nil 事件 + 非 MouseConsumed 的 action 可以让 Box.WrapMouseHandler
 // 既不派发、也不置 consumed。
 func TestHoverDoesNotTriggerFullRedraw(t *testing.T) {
-	applyTheme()
+	kit.ApplyTheme()
 	useTestLanguage(t, "zh-CN")
 
 	app := tview.NewApplication()
@@ -276,7 +277,7 @@ func TestHoverDoesNotTriggerFullRedraw(t *testing.T) {
 // 悬停节流：窗口内的连续移动只应合并成极少数重绘。
 // 这里验证处理本身足够快（不阻塞事件队列），重绘合并由 60ms 窗口保证。
 func TestHoverMoveHandlingIsCheap(t *testing.T) {
-	applyTheme()
+	kit.ApplyTheme()
 	useTestLanguage(t, "zh-CN")
 
 	app := tview.NewApplication()

@@ -1,4 +1,4 @@
-package ui
+package kit
 
 import (
 	"strings"
@@ -6,7 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
 )
 
 // 主题必须在启动时把基础色名重定向到语义色板：
@@ -23,16 +23,16 @@ func TestApplyThemeRemapsNamedColors(t *testing.T) {
 		}
 	})
 
-	applyTheme()
+	ApplyTheme()
 
 	cases := map[string]string{
-		"green":  mihomotui.PaletteOK,
-		"yellow": mihomotui.PaletteWarn,
-		"red":    mihomotui.PaletteBad,
-		"gray":   mihomotui.PaletteMuted,
-		"blue":   mihomotui.PaletteAccent,
-		"white":  mihomotui.PaletteTitle,
-		"black":  mihomotui.PaletteSurface,
+		"green":  core.PaletteOK,
+		"yellow": core.PaletteWarn,
+		"red":    core.PaletteBad,
+		"gray":   core.PaletteMuted,
+		"blue":   core.PaletteAccent,
+		"white":  core.PaletteTitle,
+		"black":  core.PaletteSurface,
 	}
 	for name, wantHex := range cases {
 		got := tcell.GetColor(name)
@@ -44,7 +44,7 @@ func TestApplyThemeRemapsNamedColors(t *testing.T) {
 
 // 语义别名必须可用，新代码才能写 [accent] 而不是记具体色名。
 func TestApplyThemeRegistersSemanticAliases(t *testing.T) {
-	applyTheme()
+	ApplyTheme()
 	for _, name := range []string{"ok", "warn", "bad", "muted", "info", "accent", "accentalt", "surface", "surfacealt", "border", "textdim"} {
 		if _, ok := tcell.ColorNames[name]; !ok {
 			t.Errorf("语义色别名 %q 未注册", name)
@@ -55,7 +55,7 @@ func TestApplyThemeRegistersSemanticAliases(t *testing.T) {
 // 主题颜色必须真的渲染进终端：模拟屏幕取回单元格样式，
 // 确认 [green] 不再等于终端自带的 16 色绿。
 func TestThemedTextRendersPaletteColor(t *testing.T) {
-	applyTheme()
+	ApplyTheme()
 	screen := tcell.NewSimulationScreen("UTF-8")
 	if err := screen.Init(); err != nil {
 		t.Fatalf("init simulation screen: %v", err)
@@ -71,7 +71,7 @@ func TestThemedTextRendersPaletteColor(t *testing.T) {
 	cells, _, _ := screen.GetContents()
 	style := cells[0].Style
 	fg, _, _ := style.Decompose()
-	if fg.Hex() != tcell.GetColor(mihomotui.PaletteOK).Hex() {
+	if fg.Hex() != tcell.GetColor(core.PaletteOK).Hex() {
 		t.Fatalf("渲染出的绿色 %06x 不是调色板 OK 色", fg.Hex())
 	}
 }
@@ -95,7 +95,7 @@ func TestApplyThemeRoundedBordersKeepFocusVariant(t *testing.T) {
 		tview.Borders.BottomRightFocus = originalFocus[5]
 	})
 
-	applyTheme()
+	ApplyTheme()
 
 	if tview.Borders.TopLeft != tview.BoxDrawingsLightArcDownAndRight {
 		t.Errorf("左上角未改成圆角: %q", tview.Borders.TopLeft)
@@ -117,8 +117,8 @@ func TestApplyThemeRoundedBordersKeepFocusVariant(t *testing.T) {
 
 // 主题文本里不能把颜色标签当字面量画出来（[#rrggbb] 被转义会暴露给用户）。
 func TestThemedTextDoesNotLeakTagLiterals(t *testing.T) {
-	applyTheme()
-	text := renderText(t, "["+mihomotui.ColorOK+"]正常[-]", 20, 1)
+	ApplyTheme()
+	text := renderText(t, "["+core.ColorOK+"]正常[-]", 20, 1)
 	if strings.Contains(strings.Join(text, ""), "[#") {
 		t.Fatalf("颜色标签被当成字面量输出: %q", text)
 	}

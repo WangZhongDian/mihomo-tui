@@ -1,4 +1,4 @@
-package ui
+package view
 
 import (
 	"fmt"
@@ -10,8 +10,9 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
 	"mihomotui/mihomotui/i18n"
+	"mihomotui/mihomotui/ui/kit"
 )
 
 var embeddedDaemonStarted bool
@@ -20,7 +21,7 @@ var embeddedDaemonStarted bool
 func Run(standalone bool) error {
 	// 主题必须在任何 tview 组件创建之前应用：tview.Styles 只在
 	// NewBox/NewButton/... 的构造函数里被读取，晚了就会留下一半默认色的控件。
-	applyTheme()
+	kit.ApplyTheme()
 	if err := ensureDaemon(standalone); err != nil {
 		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("startup.connect_error", map[string]any{"Error": err.Error()}))
 		os.Exit(1)
@@ -29,13 +30,13 @@ func Run(standalone bool) error {
 		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("startup.sync_error", map[string]any{"Error": err.Error()}))
 		os.Exit(1)
 	}
-	if changed, skipped, err := mihomotui.ReconcileSystemProxyEnvIfUsable(); err != nil {
-		mihomotui.Warnf("系统代理环境变量对账失败: %v", err)
+	if changed, skipped, err := core.ReconcileSystemProxyEnvIfUsable(); err != nil {
+		core.Warnf("系统代理环境变量对账失败: %v", err)
 	} else if changed {
 		if skipped {
-			mihomotui.Infof("已按偏好清理系统代理环境变量注入")
+			core.Infof("已按偏好清理系统代理环境变量注入")
 		} else {
-			mihomotui.Infof("已按偏好重建系统代理环境变量注入")
+			core.Infof("已按偏好重建系统代理环境变量注入")
 		}
 	}
 
@@ -47,14 +48,14 @@ func Run(standalone bool) error {
 	root.Focus(func(p tview.Primitive) { app.SetFocus(p) })
 	var mainLayout tview.Primitive
 	startMain := func() {
-		i18n.SetLanguage(mihomotui.EffectiveLanguage())
+		i18n.SetLanguage(core.EffectiveLanguage())
 		if mainLayout == nil {
 			mainLayout = newMainLayout(app)
 			root.AddPage("main", mainLayout, true, true)
 		}
 		app.SetFocus(root)
 	}
-	if mihomotui.NeedsLanguageSetup() {
+	if core.NeedsLanguageSetup() {
 		root.AddPage("language", newLanguageSetupPage(app, startMain), true, true)
 	} else {
 		startMain()
@@ -76,10 +77,10 @@ func Run(standalone bool) error {
 			if !ok {
 				return
 			}
-			mihomotui.Infof("收到退出信号 %s，正在还原终端并退出", sig)
+			core.Infof("收到退出信号 %s，正在还原终端并退出", sig)
 			app.Stop()
 			time.AfterFunc(2*time.Second, func() {
-				terminalRestore()
+				kit.TerminalRestore()
 				os.Exit(0)
 			})
 		case <-sigStop:
@@ -87,9 +88,9 @@ func Run(standalone bool) error {
 	}()
 
 	err := app.SetRoot(root, true).Run()
-	terminalRestore()
+	kit.TerminalRestore()
 	if embeddedDaemonStarted {
-		if client, cerr := mihomotui.GetIPCClient(); cerr == nil {
+		if client, cerr := core.GetIPCClient(); cerr == nil {
 			_ = client.IPCShutdownDaemon()
 		}
 	}
@@ -129,13 +130,13 @@ func newMainLayout(app *tview.Application) tview.Primitive {
 	switchPage := func(page string) func() {
 		return func() {
 			if currentPage != "" && currentPage != page {
-				if p, ok := pageMap[currentPage].(Page); ok {
+				if p, ok := pageMap[currentPage].(kit.Page); ok {
 					p.Stop()
 				}
 			}
 			currentPage = page
 			pages.SwitchToPage(page)
-			if p, ok := pageMap[page].(Shower); ok {
+			if p, ok := pageMap[page].(kit.Shower); ok {
 				p.OnShow()
 			}
 		}
@@ -173,7 +174,7 @@ func newMainLayout(app *tview.Application) tview.Primitive {
 }
 
 func newLanguageSetupPage(app *tview.Application, done func()) tview.Primitive {
-	if mihomotui.DetectSystemLanguage() == i18n.SimplifiedChinese {
+	if core.DetectSystemLanguage() == i18n.SimplifiedChinese {
 		i18n.SetLanguage(i18n.SimplifiedChinese)
 	} else {
 		i18n.SetLanguage(i18n.English)
@@ -193,8 +194,8 @@ func newLanguageSetupPage(app *tview.Application, done func()) tview.Primitive {
 			if index == 1 {
 				language = i18n.English
 			}
-			if err := mihomotui.SetLanguagePreference(language); err != nil {
-				status.SetText("[red]" + SanitizeDisplayText(i18n.Tf("startup.save_language_failed", map[string]any{"Error": err.Error()})) + "[-]")
+			if err := core.SetLanguagePreference(language); err != nil {
+				status.SetText("[red]" + kit.SanitizeDisplayText(i18n.Tf("startup.save_language_failed", map[string]any{"Error": err.Error()})) + "[-]")
 				return
 			}
 			done()
@@ -213,7 +214,7 @@ func newLanguageSetupPage(app *tview.Application, done func()) tview.Primitive {
 
 // syncConfig 从服务端同步配置到本地（保留本地路径字段，避免跨用户绝对路径污染）
 func syncConfig() error {
-	client, err := mihomotui.GetIPCClient()
+	client, err := core.GetIPCClient()
 	if err != nil {
 		return fmt.Errorf("创建 IPC 客户端失败: %w", err)
 	}
@@ -221,27 +222,27 @@ func syncConfig() error {
 	if err != nil {
 		return fmt.Errorf("获取配置失败: %w", err)
 	}
-	local := mihomotui.GlobalConfig()
+	local := core.GlobalConfig()
 	localMihomoConfigPath := local.MihomoConfigPath
 	localMihomoBinaryPath := local.MihomoBinaryPath
 	localLogDir := local.LogDir
-	mihomotui.SetGlobalConfig(*cfg)
-	restored := mihomotui.GlobalConfig()
+	core.SetGlobalConfig(*cfg)
+	restored := core.GlobalConfig()
 	restored.MihomoConfigPath = localMihomoConfigPath
 	restored.MihomoBinaryPath = localMihomoBinaryPath
 	restored.LogDir = localLogDir
-	mihomotui.SetGlobalConfig(*restored)
-	_ = mihomotui.InitLogger(restored.LogDir, restored.LogLevel)
-	mihomotui.ResetMihomoAPI()
+	core.SetGlobalConfig(*restored)
+	_ = core.InitLogger(restored.LogDir, restored.LogLevel)
+	core.ResetMihomoAPI()
 	return nil
 }
 
 // ensureDaemon 确保 IPC 服务端已启动；standalone 允许自动启动嵌入式服务端。
 func ensureDaemon(standalone bool) error {
-	if err := mihomotui.IPCProbeDaemon(); err == nil {
-		mihomotui.Infof("已连接到独立服务端（分体模式）")
+	if err := core.IPCProbeDaemon(); err == nil {
+		core.Infof("已连接到独立服务端（分体模式）")
 		return nil
-	} else if mihomotui.IsIPCPermissionError(err) {
+	} else if core.IsIPCPermissionError(err) {
 		return err
 	}
 	if !standalone {
@@ -252,7 +253,7 @@ func ensureDaemon(standalone bool) error {
 		return fmt.Errorf("获取可执行文件路径失败: %w", err)
 	}
 	args := []string{"server"}
-	if customDir := mihomotui.GetCustomConfigDir(); customDir != "" {
+	if customDir := core.GetCustomConfigDir(); customDir != "" {
 		args = append(args, "-d", customDir)
 	}
 	cmd := exec.Command(execPath, args...)
@@ -262,10 +263,10 @@ func ensureDaemon(standalone bool) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("启动服务端失败: %w", err)
 	}
-	if err := mihomotui.IPCWaitForDaemon(5 * time.Second); err != nil {
+	if err := core.IPCWaitForDaemon(5 * time.Second); err != nil {
 		return fmt.Errorf("等待服务端就绪失败: %w", err)
 	}
 	embeddedDaemonStarted = true
-	mihomotui.Infof("已启动嵌入式服务端（一体模式）")
+	core.Infof("已启动嵌入式服务端（一体模式）")
 	return nil
 }

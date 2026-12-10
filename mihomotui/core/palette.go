@@ -1,4 +1,4 @@
-package mihomotui
+package core
 
 // 语义色板：深蓝灰底 + 青紫强调（低饱和），供 TUI 主题层统一取色。
 //

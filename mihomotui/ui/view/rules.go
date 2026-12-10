@@ -1,4 +1,4 @@
-package ui
+package view
 
 import (
 	"fmt"
@@ -7,7 +7,9 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/kit"
+	"mihomotui/mihomotui/ui/widget"
 )
 
 // NewRulesPage 创建规则页面（包含规则列表和规则订阅两个 Tab）
@@ -35,29 +37,29 @@ func NewRulesPage(app *tview.Application) tview.Primitive {
 	pages.AddPage("builtin_rules", builtInRulesPage, true, false)
 
 	// ===== Tab 栏（三个 Button 水平排列）=====
-	tab1Btn := tview.NewButton(" " + T("rules.tab.list") + " ")
+	tab1Btn := tview.NewButton(" " + kit.T("rules.tab.list") + " ")
 	tab1Btn.SetBorder(false)
-	tab2Btn := tview.NewButton(" " + T("rules.tab.providers") + " ")
+	tab2Btn := tview.NewButton(" " + kit.T("rules.tab.providers") + " ")
 	tab2Btn.SetBorder(false)
-	tab3Btn := tview.NewButton(" " + T("rules.tab.custom") + " ")
+	tab3Btn := tview.NewButton(" " + kit.T("rules.tab.custom") + " ")
 	tab3Btn.SetBorder(false)
-	tab4Btn := tview.NewButton(" " + T("rules.tab.builtin") + " ")
+	tab4Btn := tview.NewButton(" " + kit.T("rules.tab.builtin") + " ")
 	tab4Btn.SetBorder(false)
 
 	updateTabHighlight := func() {
-		tab1Btn.SetLabel(" " + T("rules.tab.list") + " ")
-		tab2Btn.SetLabel(" " + T("rules.tab.providers") + " ")
-		tab3Btn.SetLabel(" " + T("rules.tab.custom") + " ")
-		tab4Btn.SetLabel(" " + T("rules.tab.builtin") + " ")
+		tab1Btn.SetLabel(" " + kit.T("rules.tab.list") + " ")
+		tab2Btn.SetLabel(" " + kit.T("rules.tab.providers") + " ")
+		tab3Btn.SetLabel(" " + kit.T("rules.tab.custom") + " ")
+		tab4Btn.SetLabel(" " + kit.T("rules.tab.builtin") + " ")
 		switch activeTab {
 		case 0:
-			tab1Btn.SetLabel("[" + T("rules.tab.list") + "]")
+			tab1Btn.SetLabel("[" + kit.T("rules.tab.list") + "]")
 		case 1:
-			tab2Btn.SetLabel("[" + T("rules.tab.providers") + "]")
+			tab2Btn.SetLabel("[" + kit.T("rules.tab.providers") + "]")
 		case 2:
-			tab3Btn.SetLabel("[" + T("rules.tab.custom") + "]")
+			tab3Btn.SetLabel("[" + kit.T("rules.tab.custom") + "]")
 		case 3:
-			tab4Btn.SetLabel("[" + T("rules.tab.builtin") + "]")
+			tab4Btn.SetLabel("[" + kit.T("rules.tab.builtin") + "]")
 		}
 	}
 	updateTabHighlight()
@@ -105,14 +107,14 @@ func NewRulesPage(app *tview.Application) tview.Primitive {
 
 // newRulesListPage 创建规则列表页面
 func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitive {
-	allRules := []mihomotui.Rule{}
-	filteredRules := []mihomotui.Rule{}
+	allRules := []core.Rule{}
+	filteredRules := []core.Rule{}
 
 	currentPage := 0
 	maxPerPage := 10
 
 	inputField := tview.NewInputField().
-		SetPlaceholder(" " + T("rules.filter.placeholder")).
+		SetPlaceholder(" " + kit.T("rules.filter.placeholder")).
 		SetFieldBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 	inputField.SetBorder(true)
 
@@ -164,24 +166,24 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 		end := min(start+maxPerPage, len(filteredRules))
 		countInfo.SetText(fmt.Sprintf(" %d / %d ", len(filteredRules), len(allRules)))
 		pageInfo.SetText(fmt.Sprintf(" %d / %d ", currentPage+1, tp))
-		table.SetCell(0, 0, tview.NewTableCell(" # ").SetTextColor(colorAccentAlt).SetAttributes(tcell.AttrBold).SetAlign(tview.AlignCenter))
-		table.SetCell(0, 1, tview.NewTableCell(" "+T("rules.column.rule")+" ").SetTextColor(colorAccentAlt).SetAttributes(tcell.AttrBold))
-		table.SetCell(0, 2, tview.NewTableCell(" "+T("rules.column.type")+" ").SetTextColor(colorAccentAlt).SetAttributes(tcell.AttrBold))
-		table.SetCell(0, 3, tview.NewTableCell(" "+T("rules.column.policy")+" ").SetTextColor(colorAccentAlt).SetAttributes(tcell.AttrBold))
+		table.SetCell(0, 0, tview.NewTableCell(" # ").SetTextColor(kit.ColorAccentAlt).SetAttributes(tcell.AttrBold).SetAlign(tview.AlignCenter))
+		table.SetCell(0, 1, tview.NewTableCell(" "+kit.T("rules.column.rule")+" ").SetTextColor(kit.ColorAccentAlt).SetAttributes(tcell.AttrBold))
+		table.SetCell(0, 2, tview.NewTableCell(" "+kit.T("rules.column.type")+" ").SetTextColor(kit.ColorAccentAlt).SetAttributes(tcell.AttrBold))
+		table.SetCell(0, 3, tview.NewTableCell(" "+kit.T("rules.column.policy")+" ").SetTextColor(kit.ColorAccentAlt).SetAttributes(tcell.AttrBold))
 		for i := start; i < end; i++ {
 			r := filteredRules[i]
 			row := i - start + 1
 			idxCell := tview.NewTableCell(fmt.Sprintf(" %d ", i+1)).SetAlign(tview.AlignCenter)
 			contentCell := tview.NewTableCell(" " + r.Content)
-			typeCell := tview.NewTableCell(r.Type).SetTextColor(colorMuted)
+			typeCell := tview.NewTableCell(r.Type).SetTextColor(kit.ColorMuted)
 			policyCell := tview.NewTableCell(r.Policy)
 			switch r.Policy {
 			case "DIRECT":
-				policyCell.SetTextColor(colorOK)
+				policyCell.SetTextColor(kit.ColorOK)
 			case "REJECT":
-				policyCell.SetTextColor(colorBad)
+				policyCell.SetTextColor(kit.ColorBad)
 			default:
-				policyCell.SetTextColor(colorAccent)
+				policyCell.SetTextColor(kit.ColorAccent)
 			}
 			table.SetCell(row, 0, idxCell)
 			table.SetCell(row, 1, contentCell)
@@ -189,14 +191,14 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 			table.SetCell(row, 3, policyCell)
 		}
 		if len(filteredRules) == 0 {
-			table.SetCell(1, 1, tview.NewTableCell(" "+T("rules.empty.no_match")+" ").SetTextColor(colorMuted))
+			table.SetCell(1, 1, tview.NewTableCell(" "+kit.T("rules.empty.no_match")+" ").SetTextColor(kit.ColorMuted))
 		}
 	}
 
 	filter := func(keyword string) {
 		lower := strings.ToLower(keyword)
 		if lower == "" {
-			filteredRules = make([]mihomotui.Rule, len(allRules))
+			filteredRules = make([]core.Rule, len(allRules))
 			copy(filteredRules, allRules)
 		} else {
 			filteredRules = filteredRules[:0]
@@ -248,7 +250,7 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 
 	go func() {
 		load := func() {
-			api, err := mihomotui.GetMihomoAPI()
+			api, err := core.GetMihomoAPI()
 			if err != nil {
 				return
 			}
@@ -273,12 +275,12 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 
 // newRuleProviderPage 创建规则订阅页面
 func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primitive {
-	cfg := mihomotui.GlobalConfig()
+	cfg := core.GlobalConfig()
 
 	showModal := func(title, message string) {
 		modal := tview.NewModal().
 			SetText(fmt.Sprintf("%s\n\n%s", title, message)).
-			AddButtons([]string{T("common.confirm")}).
+			AddButtons([]string{kit.T("common.confirm")}).
 			SetDoneFunc(func(buttonIndex int, buttonLabel string) {
 				pages.HidePage("modal")
 				pages.RemovePage("modal")
@@ -286,9 +288,9 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		pages.AddPage("modal", modal, true, true)
 	}
 
-	ruleProviders := []mihomotui.RuleProviderSubscription{}
+	ruleProviders := []core.RuleProviderSubscription{}
 	reloadRps := func() {
-		ruleProviders = make([]mihomotui.RuleProviderSubscription, 0, len(cfg.RuleProviderSubscriptions))
+		ruleProviders = make([]core.RuleProviderSubscription, 0, len(cfg.RuleProviderSubscriptions))
 		for _, meta := range cfg.RuleProviderSubscriptions {
 			ruleProviders = append(ruleProviders, meta)
 		}
@@ -301,21 +303,21 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 	selectedRp := 0
 
 	urlInput := tview.NewInputField().
-		SetPlaceholder(" " + T("rules.provider.url_placeholder")).
+		SetPlaceholder(" " + kit.T("rules.provider.url_placeholder")).
 		SetFieldBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 	urlInput.SetBorder(true)
 
 	behaviorDropdown := tview.NewDropDown().
 		SetOptions([]string{"classical", "domain", "ipcidr"}, nil).
 		SetCurrentOption(0)
-	behaviorDropdown.SetBorder(true).SetTitle(" " + T("rules.column.type") + " ")
+	behaviorDropdown.SetBorder(true).SetTitle(" " + kit.T("rules.column.type") + " ")
 
 	proxyGroupDropdown := tview.NewDropDown().
-		SetOptions(mihomotui.PolicyList, nil).
+		SetOptions(core.PolicyList, nil).
 		SetCurrentOption(0)
-	proxyGroupDropdown.SetBorder(true).SetTitle(" " + T("rules.column.policy") + " ")
+	proxyGroupDropdown.SetBorder(true).SetTitle(" " + kit.T("rules.column.policy") + " ")
 
-	importBtn := tview.NewButton(" " + T("rules.provider.import") + " ")
+	importBtn := tview.NewButton(" " + kit.T("rules.provider.import") + " ")
 	importBtn.SetBorder(false)
 
 	toolbar := tview.NewFlex().
@@ -366,27 +368,27 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		}
 		name := ruleProviders[idx].Name
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() { showModal(T("rules.provider.refresh_failed"), err.Error()) })
+				app.QueueUpdateDraw(func() { showModal(kit.T("rules.provider.refresh_failed"), err.Error()) })
 				return
 			}
 			if err := client.IPCRefreshRuleProvider(name); err != nil {
-				app.QueueUpdateDraw(func() { showModal(T("rules.provider.refresh_failed"), err.Error()) })
+				app.QueueUpdateDraw(func() { showModal(kit.T("rules.provider.refresh_failed"), err.Error()) })
 				return
 			}
 			cfg2, err := client.IPCGetConfig()
 			app.QueueUpdateDraw(func() {
 				if err != nil {
-					showModal(T("rules.provider.refresh_sync_failed"), err.Error())
+					showModal(kit.T("rules.provider.refresh_sync_failed"), err.Error())
 					return
 				}
 				cfg = cfg2
-				mihomotui.SyncConfigFromServer(cfg2)
-				mihomotui.ResetMihomoAPI()
+				core.SyncConfigFromServer(cfg2)
+				core.ResetMihomoAPI()
 				reloadRps()
 				refreshCards()
-				showModal(T("rules.provider.refresh_success"), Tf("rules.provider.refreshed", map[string]any{"Name": name}))
+				showModal(kit.T("rules.provider.refresh_success"), kit.Tf("rules.provider.refreshed", map[string]any{"Name": name}))
 			})
 		}()
 	}
@@ -397,16 +399,16 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		}
 		name := ruleProviders[idx].Name
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err != nil {
 				app.QueueUpdateDraw(func() {
-					showModal(T("rules.provider.delete_failed"), err.Error())
+					showModal(kit.T("rules.provider.delete_failed"), err.Error())
 				})
 				return
 			}
 			if err := client.IPCDeleteRuleProvider(name); err != nil {
 				app.QueueUpdateDraw(func() {
-					showModal(T("rules.provider.delete_failed"), err.Error())
+					showModal(kit.T("rules.provider.delete_failed"), err.Error())
 				})
 				return
 			}
@@ -414,8 +416,8 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			app.QueueUpdateDraw(func() {
 				if cfg2 != nil {
 					cfg = cfg2
-					mihomotui.SyncConfigFromServer(cfg2)
-					mihomotui.ResetMihomoAPI()
+					core.SyncConfigFromServer(cfg2)
+					core.ResetMihomoAPI()
 				}
 				reloadRps()
 				if selectedRp >= len(ruleProviders) && len(ruleProviders) > 0 {
@@ -444,13 +446,13 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			if pg == "" {
 				pg = "Auto"
 			}
-			statusText := "[green]" + T("rules.provider.last_refresh_success") + "[-]"
+			statusText := "[green]" + kit.T("rules.provider.last_refresh_success") + "[-]"
 			if rp.LastError != "" {
-				statusText = "[red]" + Tf("rules.provider.last_refresh_failed", map[string]any{"Error": mihomotui.RedactURLInText(rp.LastError)}) + "[-]"
+				statusText = "[red]" + kit.Tf("rules.provider.last_refresh_failed", map[string]any{"Error": core.RedactURLInText(rp.LastError)}) + "[-]"
 			}
-			infoText := Tf("rules.provider.details", map[string]any{
+			infoText := kit.Tf("rules.provider.details", map[string]any{
 				"Name": rp.Name, "Behavior": rp.Behavior, "Format": rp.Format, "Interval": rp.Interval,
-				"URL": mihomotui.RedactURL(rp.URL), "UpdatedAt": rp.UpdatedAt, "Policy": pg, "Status": statusText,
+				"URL": core.RedactURL(rp.URL), "UpdatedAt": rp.UpdatedAt, "Policy": pg, "Status": statusText,
 			})
 			info := tview.NewTextView().SetText(infoText).SetDynamicColors(true)
 			refreshBtn := tview.NewButton(" ↻ ")
@@ -463,7 +465,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			deleteBtn.SetSelectedFunc(func() {
 				deleteRp(idx)
 			})
-			policyBtn := tview.NewButton(" " + T("rules.column.policy") + " ")
+			policyBtn := tview.NewButton(" " + kit.T("rules.column.policy") + " ")
 			policyBtn.SetBorder(false)
 			policyBtn.SetSelectedFunc(func() {
 				si := cfg.FindRuleProviderByName(rp.Name)
@@ -475,8 +477,8 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 					currentPg = "Auto"
 				}
 				modal := tview.NewModal().
-					SetText(Tf("rules.provider.select_policy", map[string]any{"Name": rp.Name, "Current": currentPg})).
-					AddButtons([]string{"Auto", "DIRECT", "REJECT", T("common.cancel")}).
+					SetText(kit.Tf("rules.provider.select_policy", map[string]any{"Name": rp.Name, "Current": currentPg})).
+					AddButtons([]string{"Auto", "DIRECT", "REJECT", kit.T("common.cancel")}).
 					SetDoneFunc(func(buttonIndex int, buttonLabel string) {
 						pages.HidePage("policy_modal")
 						pages.RemovePage("policy_modal")
@@ -485,21 +487,21 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 						}
 						go func() {
 							// 基于服务端最新配置按名称定位规则订阅后提交单字段变更
-							_, err := mihomotui.MutateServerConfig(func(fresh *mihomotui.Config) {
+							_, err := core.MutateServerConfig(func(fresh *core.Config) {
 								if ri := fresh.FindRuleProviderByName(rp.Name); ri >= 0 {
 									fresh.RuleProviderSubscriptions[ri].ProxyGroup = buttonLabel
 								}
 							})
 							if err != nil {
 								app.QueueUpdateDraw(func() {
-									showModal(T("rules.save_failed"), err.Error())
+									showModal(kit.T("rules.save_failed"), err.Error())
 								})
 								return
 							}
 							app.QueueUpdateDraw(func() {
 								reloadRps()
 								refreshCards()
-								showModal(T("rules.provider.update_success"), Tf("rules.provider.policy_set", map[string]any{"Policy": buttonLabel}))
+								showModal(kit.T("rules.provider.update_success"), kit.Tf("rules.provider.policy_set", map[string]any{"Policy": buttonLabel}))
 							})
 						}()
 					})
@@ -516,7 +518,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				AddItem(btnFlex, 8, 0, true)
 			card.SetBorder(true)
 			if idx == selectedRp {
-				card.SetBorderColor(colorAccent)
+				card.SetBorderColor(kit.ColorAccent)
 				card.SetBorderAttributes(tcell.AttrBold)
 			}
 			listFlex.AddItem(card, cardHeight, 0, false)
@@ -524,7 +526,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		if len(ruleProviders) == 0 {
 			empty := tview.NewTextView().
 				SetTextAlign(tview.AlignCenter).
-				SetText("\n" + T("rules.provider.empty"))
+				SetText("\n" + kit.T("rules.provider.empty"))
 			listFlex.AddItem(empty, 0, 1, false)
 		}
 		updatePager()
@@ -547,11 +549,11 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 	importBtn.SetSelectedFunc(func() {
 		url := strings.TrimSpace(urlInput.GetText())
 		if url == "" {
-			showModal(T("rules.provider.import_failed"), T("rules.provider.url_required"))
+			showModal(kit.T("rules.provider.import_failed"), kit.T("rules.provider.url_required"))
 			return
 		}
 		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-			showModal(T("rules.provider.import_failed"), T("rules.provider.url_invalid"))
+			showModal(kit.T("rules.provider.import_failed"), kit.T("rules.provider.url_invalid"))
 			return
 		}
 		_, behavior := behaviorDropdown.GetCurrentOption()
@@ -563,21 +565,21 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			proxyGroup = "Auto"
 		}
 		go func() {
-			client, err := mihomotui.GetIPCClient()
+			client, err := core.GetIPCClient()
 			if err != nil {
 				app.QueueUpdateDraw(func() {
-					showModal(T("rules.provider.import_failed"), err.Error())
+					showModal(kit.T("rules.provider.import_failed"), err.Error())
 				})
 				return
 			}
-			req := mihomotui.RuleProviderImportRequest{
+			req := core.RuleProviderImportRequest{
 				URL:        url,
 				Behavior:   behavior,
 				ProxyGroup: proxyGroup,
 			}
 			if err := client.IPCImportRuleProvider(req); err != nil {
 				app.QueueUpdateDraw(func() {
-					showModal(T("rules.provider.import_failed"), err.Error())
+					showModal(kit.T("rules.provider.import_failed"), err.Error())
 				})
 				return
 			}
@@ -585,14 +587,14 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			app.QueueUpdateDraw(func() {
 				if cfg2 != nil {
 					cfg = cfg2
-					mihomotui.SyncConfigFromServer(cfg2)
-					mihomotui.ResetMihomoAPI()
+					core.SyncConfigFromServer(cfg2)
+					core.ResetMihomoAPI()
 				}
 				reloadRps()
 				urlInput.SetText("")
 				currentPage = totalPages() - 1
 				refreshCards()
-				showModal(T("rules.provider.import_success"), Tf("rules.provider.imported", map[string]any{"Name": ruleProviders[len(ruleProviders)-1].Name}))
+				showModal(kit.T("rules.provider.import_success"), kit.Tf("rules.provider.imported", map[string]any{"Name": ruleProviders[len(ruleProviders)-1].Name}))
 			})
 		}()
 	})
@@ -647,7 +649,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			maxPerPage = perPage
 			refreshCards()
 		}
-		statusBar.SetText(" " + Tf("rules.provider.pager", map[string]any{"Total": len(ruleProviders), "PerPage": maxPerPage}) + " ")
+		statusBar.SetText(" " + kit.Tf("rules.provider.pager", map[string]any{"Total": len(ruleProviders), "PerPage": maxPerPage}) + " ")
 		return x, y, width, height
 	})
 
@@ -674,9 +676,9 @@ var customRuleTypes = []customRuleType{
 	{kind: "SRC-IP-CIDR", placeholder: "192.168.1.0/24"},
 	{kind: "DST-PORT", placeholder: "443"},
 	{kind: "SRC-PORT", placeholder: "7890"},
-	{kind: "NETWORK", placeholder: T("rules.custom.placeholder.network")},
+	{kind: "NETWORK", placeholder: kit.T("rules.custom.placeholder.network")},
 	{kind: "PROCESS-NAME", placeholder: "chrome.exe"},
-	{kind: "RULE-SET", placeholder: T("rules.custom.placeholder.rule_set")},
+	{kind: "RULE-SET", placeholder: kit.T("rules.custom.placeholder.rule_set")},
 }
 
 func customRuleTypeLabels() []string {
@@ -692,13 +694,13 @@ func customRuleTypeLabels() []string {
 func composeCustomRule(kind, content, policy string, noResolve bool) (string, error) {
 	content = strings.TrimSpace(content)
 	if content == "" {
-		return "", fmt.Errorf("%s", T("rules.custom.error.content_required"))
+		return "", fmt.Errorf("%s", kit.T("rules.custom.error.content_required"))
 	}
 	if strings.Contains(content, ",") {
-		return "", fmt.Errorf("%s", T("rules.custom.error.content_only"))
+		return "", fmt.Errorf("%s", kit.T("rules.custom.error.content_only"))
 	}
 	if strings.Contains(content, "\n") || strings.Contains(content, "\r") {
-		return "", fmt.Errorf("%s", T("rules.custom.error.no_newlines"))
+		return "", fmt.Errorf("%s", kit.T("rules.custom.error.no_newlines"))
 	}
 	supported := false
 	for _, ruleType := range customRuleTypes {
@@ -709,7 +711,7 @@ func composeCustomRule(kind, content, policy string, noResolve bool) (string, er
 		}
 	}
 	if !supported {
-		return "", fmt.Errorf("%s", Tf("rules.custom.error.unsupported_type", map[string]any{"Type": kind}))
+		return "", fmt.Errorf("%s", kit.Tf("rules.custom.error.unsupported_type", map[string]any{"Type": kind}))
 	}
 	rule := kind + "," + content + "," + policy
 	if noResolve {
@@ -721,9 +723,9 @@ func composeCustomRule(kind, content, policy string, noResolve bool) (string, er
 // newCustomRulesPage manages custom rules on either side of built-in rules.
 func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primitive {
 	input := tview.NewInputField().SetPlaceholder(customRuleTypes[0].placeholder)
-	input.SetBorder(true).SetTitle(T("rules.custom.content"))
+	input.SetBorder(true).SetTitle(kit.T("rules.custom.content"))
 	ruleType := tview.NewDropDown().SetOptions(customRuleTypeLabels(), nil).SetCurrentOption(0)
-	ruleType.SetBorder(true).SetTitle(T("rules.column.type"))
+	ruleType.SetBorder(true).SetTitle(kit.T("rules.column.type"))
 	noResolve := tview.NewCheckbox().SetLabel("no-resolve")
 	noResolve.SetBorder(true).SetTitle("DNS")
 	noResolveRow := tview.NewFlex().AddItem(noResolve, 0, 0, false)
@@ -740,19 +742,19 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 		noResolveRow.ResizeItem(noResolve, width, 0)
 	}
 	ruleType.SetSelectedFunc(func(_ string, index int) { updateType(index) })
-	policy := tview.NewDropDown().SetOptions(mihomotui.PolicyList, nil).SetCurrentOption(0)
-	policy.SetBorder(true).SetTitle(T("rules.column.policy"))
-	position := tview.NewDropDown().SetOptions([]string{T("rules.custom.position.before"), T("rules.custom.position.after")}, nil).SetCurrentOption(0)
-	position.SetBorder(true).SetTitle(T("rules.custom.position"))
-	add := tview.NewButton(T("rules.custom.add"))
+	policy := tview.NewDropDown().SetOptions(core.PolicyList, nil).SetCurrentOption(0)
+	policy.SetBorder(true).SetTitle(kit.T("rules.column.policy"))
+	position := tview.NewDropDown().SetOptions([]string{kit.T("rules.custom.position.before"), kit.T("rules.custom.position.after")}, nil).SetCurrentOption(0)
+	position.SetBorder(true).SetTitle(kit.T("rules.custom.position"))
+	add := tview.NewButton(kit.T("rules.custom.add"))
 	list := tview.NewFlex().SetDirection(tview.FlexRow)
 	refresh := func() {}
-	commit := func(change func(*mihomotui.Config)) {
+	commit := func(change func(*core.Config)) {
 		go func() {
-			_, err := mihomotui.MutateServerConfig(change)
+			_, err := core.MutateServerConfig(change)
 			app.QueueUpdateDraw(func() {
 				if err != nil {
-					ShowAlertModal(app, pages, T("rules.save_failed"), err.Error())
+					widget.ShowAlertModal(app, pages, kit.T("rules.save_failed"), err.Error())
 					return
 				}
 				refresh()
@@ -760,7 +762,7 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 		}()
 	}
 	refresh = func() {
-		cfg := mihomotui.GlobalConfig()
+		cfg := core.GlobalConfig()
 		list.Clear()
 		addGroup := func(title string, rules []string, post bool) {
 			list.AddItem(tview.NewTextView().SetText("[::b] "+title).SetDynamicColors(true), 1, 0, false)
@@ -771,7 +773,7 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 				down := tview.NewButton("↓")
 				del := tview.NewButton("✕")
 				move := func(delta int) {
-					commit(func(c *mihomotui.Config) {
+					commit(func(c *core.Config) {
 						target := &c.PreCustomRules
 						if post {
 							target = &c.PostCustomRules
@@ -785,8 +787,8 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 				up.SetSelectedFunc(func() { move(-1) })
 				down.SetSelectedFunc(func() { move(1) })
 				del.SetSelectedFunc(func() {
-					ShowConfirmModal(app, pages, T("rules.custom.confirm_delete"), rule, func() {
-						commit(func(c *mihomotui.Config) {
+					widget.ShowConfirmModal(app, pages, kit.T("rules.custom.confirm_delete"), rule, func() {
+						commit(func(c *core.Config) {
 							target := &c.PreCustomRules
 							if post {
 								target = &c.PostCustomRules
@@ -803,19 +805,19 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 				list.AddItem(tview.NewFlex().AddItem(info, 0, 1, false).AddItem(up, 3, 0, false).AddItem(down, 3, 0, false).AddItem(del, 3, 0, false), 1, 0, false)
 			}
 		}
-		addGroup(T("rules.custom.pre_rules"), cfg.PreCustomRules, false)
-		addGroup(T("rules.custom.post_rules"), cfg.PostCustomRules, true)
+		addGroup(kit.T("rules.custom.pre_rules"), cfg.PreCustomRules, false)
+		addGroup(kit.T("rules.custom.post_rules"), cfg.PostCustomRules, true)
 	}
 	add.SetSelectedFunc(func() {
 		_, kind := ruleType.GetCurrentOption()
 		_, pg := policy.GetCurrentOption()
 		rule, err := composeCustomRule(kind, input.GetText(), pg, noResolve.IsChecked())
 		if err != nil {
-			ShowAlertModal(app, pages, T("rules.custom.add_failed"), err.Error())
+			widget.ShowAlertModal(app, pages, kit.T("rules.custom.add_failed"), err.Error())
 			return
 		}
 		pos, _ := position.GetCurrentOption()
-		commit(func(c *mihomotui.Config) {
+		commit(func(c *core.Config) {
 			if pos == 1 {
 				c.PostCustomRules = append(c.PostCustomRules, rule)
 			} else {
@@ -844,18 +846,18 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 	perPage := 1
 	lastHeight := 0
 	list := tview.NewFlex().SetDirection(tview.FlexRow)
-	restoreAll := tview.NewButton(T("rules.builtin.restore_all"))
-	prev := tview.NewButton(T("rules.builtin.previous"))
-	next := tview.NewButton(T("rules.builtin.next"))
+	restoreAll := tview.NewButton(kit.T("rules.builtin.restore_all"))
+	prev := tview.NewButton(kit.T("rules.builtin.previous"))
+	next := tview.NewButton(kit.T("rules.builtin.next"))
 	pageInfo := tview.NewTextView().SetTextAlign(tview.AlignCenter)
 	currentPage := 0
 	refresh := func() {}
-	commit := func(change func(*mihomotui.Config)) {
+	commit := func(change func(*core.Config)) {
 		go func() {
-			_, err := mihomotui.MutateServerConfig(change)
+			_, err := core.MutateServerConfig(change)
 			app.QueueUpdateDraw(func() {
 				if err != nil {
-					ShowAlertModal(app, pages, T("rules.save_failed"), err.Error())
+					widget.ShowAlertModal(app, pages, kit.T("rules.save_failed"), err.Error())
 					return
 				}
 				refresh()
@@ -863,7 +865,7 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		}()
 	}
 	refresh = func() {
-		cfg := mihomotui.GlobalConfig()
+		cfg := core.GlobalConfig()
 		totalPages := max((len(cfg.BuiltInRules)+perPage-1)/perPage, 1)
 		if currentPage >= totalPages {
 			currentPage = totalPages - 1
@@ -872,31 +874,31 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		list.Clear()
 		for i := start; i < end; i++ {
 			idx, e := i, cfg.BuiltInRules[i]
-			state := T("rules.builtin.enabled")
+			state := kit.T("rules.builtin.enabled")
 			if !e.Enabled {
-				state = T("rules.builtin.disabled")
+				state = kit.T("rules.builtin.disabled")
 			}
 			summary := e.Rule
-			if e.Kind == mihomotui.BuiltInRuleProvider {
+			if e.Kind == core.BuiltInRuleProvider {
 				summary = fmt.Sprintf("%s → %s", e.URL, e.ProxyGroup)
 			}
-			if e.Kind == mihomotui.BuiltInRuleMatch {
+			if e.Kind == core.BuiltInRuleMatch {
 				summary = "MATCH," + e.ProxyGroup
 			}
 			text := tview.NewTextView().SetDynamicColors(true).SetText(fmt.Sprintf("[%s] %s · %s\n%s", state, e.Name, e.Kind, summary))
-			toggle, edit, reset := tview.NewButton(T("rules.builtin.toggle")), tview.NewButton(T("rules.builtin.edit")), tview.NewButton(T("rules.builtin.restore"))
+			toggle, edit, reset := tview.NewButton(kit.T("rules.builtin.toggle")), tview.NewButton(kit.T("rules.builtin.edit")), tview.NewButton(kit.T("rules.builtin.restore"))
 			up, down := tview.NewButton("↑"), tview.NewButton("↓")
-			if e.Kind == mihomotui.BuiltInRuleMatch {
+			if e.Kind == core.BuiltInRuleMatch {
 				toggle.SetDisabled(true)
 				up.SetDisabled(true)
 				down.SetDisabled(true)
 			}
 			toggle.SetSelectedFunc(func() {
-				commit(func(c *mihomotui.Config) { c.BuiltInRules[idx].Enabled = !c.BuiltInRules[idx].Enabled })
+				commit(func(c *core.Config) { c.BuiltInRules[idx].Enabled = !c.BuiltInRules[idx].Enabled })
 			})
 			reset.SetSelectedFunc(func() {
-				commit(func(c *mihomotui.Config) {
-					for _, v := range mihomotui.DefaultBuiltInRules() {
+				commit(func(c *core.Config) {
+					for _, v := range core.DefaultBuiltInRules() {
 						if v.ID == e.ID {
 							c.BuiltInRules[idx] = v
 							break
@@ -908,7 +910,7 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				})
 			})
 			move := func(delta int) {
-				commit(func(c *mihomotui.Config) {
+				commit(func(c *core.Config) {
 					j := idx + delta
 					if j >= 0 && j < len(c.BuiltInRules)-1 {
 						c.BuiltInRules[idx], c.BuiltInRules[j] = c.BuiltInRules[j], c.BuiltInRules[idx]
@@ -921,8 +923,8 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			up.SetSelectedFunc(func() { move(-1) })
 			down.SetSelectedFunc(func() { move(1) })
 			edit.SetSelectedFunc(func() {
-				showBuiltInRuleEditor(app, pages, e, func(updated mihomotui.BuiltInRule) {
-					commit(func(c *mihomotui.Config) { c.BuiltInRules[idx] = updated })
+				showBuiltInRuleEditor(app, pages, e, func(updated core.BuiltInRule) {
+					commit(func(c *core.Config) { c.BuiltInRules[idx] = updated })
 				})
 			})
 			buttons := tview.NewFlex().AddItem(toggle, 10, 0, false).AddItem(edit, 6, 0, false).AddItem(up, 3, 0, false).AddItem(down, 3, 0, false).AddItem(reset, 6, 0, false)
@@ -931,9 +933,9 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			list.AddItem(card, 4, 0, false)
 		}
 		if len(cfg.BuiltInRules) == 0 {
-			list.AddItem(tview.NewTextView().SetText(T("rules.builtin.empty")), 0, 1, false)
+			list.AddItem(tview.NewTextView().SetText(kit.T("rules.builtin.empty")), 0, 1, false)
 		}
-		pageInfo.SetText(Tf("rules.builtin.pager", map[string]any{"Current": currentPage + 1, "TotalPages": totalPages, "Total": len(cfg.BuiltInRules)}))
+		pageInfo.SetText(kit.Tf("rules.builtin.pager", map[string]any{"Current": currentPage + 1, "TotalPages": totalPages, "Total": len(cfg.BuiltInRules)}))
 		prev.SetDisabled(currentPage == 0)
 		next.SetDisabled(currentPage >= totalPages-1)
 	}
@@ -945,9 +947,9 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 	})
 	next.SetSelectedFunc(func() { currentPage++; refresh() })
 	restoreAll.SetSelectedFunc(func() {
-		ShowConfirmModal(app, pages, T("rules.builtin.restore_all"), T("rules.builtin.restore_confirm"), func() {
-			commit(func(c *mihomotui.Config) {
-				c.BuiltInRules = mihomotui.DefaultBuiltInRules()
+		widget.ShowConfirmModal(app, pages, kit.T("rules.builtin.restore_all"), kit.T("rules.builtin.restore_confirm"), func() {
+			commit(func(c *core.Config) {
+				c.BuiltInRules = core.DefaultBuiltInRules()
 				c.BuiltInRulesInitialized = true
 			})
 			currentPage = 0
@@ -971,30 +973,30 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 	return page
 }
 
-func showBuiltInRuleEditor(app *tview.Application, pages *tview.Pages, entry mihomotui.BuiltInRule, done func(mihomotui.BuiltInRule)) {
-	ShowOverlay(app, pages, "builtin_editor", T("rules.builtin.editor_title"), func(close func()) (tview.Primitive, tview.Primitive) {
+func showBuiltInRuleEditor(app *tview.Application, pages *tview.Pages, entry core.BuiltInRule, done func(core.BuiltInRule)) {
+	widget.ShowOverlay(app, pages, "builtin_editor", kit.T("rules.builtin.editor_title"), func(close func()) (tview.Primitive, tview.Primitive) {
 		form := tview.NewForm()
-		content := tview.NewInputField().SetLabel(T("rules.builtin.rule") + " ").SetText(entry.Rule)
+		content := tview.NewInputField().SetLabel(kit.T("rules.builtin.rule") + " ").SetText(entry.Rule)
 		url := tview.NewInputField().SetLabel("URL ").SetText(entry.URL)
-		behavior := tview.NewInputField().SetLabel(T("rules.builtin.behavior") + " ").SetText(entry.Behavior)
-		format := tview.NewInputField().SetLabel(T("rules.builtin.format") + " ").SetText(entry.Format)
-		interval := tview.NewInputField().SetLabel(T("rules.builtin.interval") + " ").SetText(fmt.Sprintf("%d", entry.Interval))
-		group := tview.NewInputField().SetLabel(T("rules.column.policy") + " ").SetText(entry.ProxyGroup)
-		if entry.Kind == mihomotui.BuiltInRuleLiteral {
+		behavior := tview.NewInputField().SetLabel(kit.T("rules.builtin.behavior") + " ").SetText(entry.Behavior)
+		format := tview.NewInputField().SetLabel(kit.T("rules.builtin.format") + " ").SetText(entry.Format)
+		interval := tview.NewInputField().SetLabel(kit.T("rules.builtin.interval") + " ").SetText(fmt.Sprintf("%d", entry.Interval))
+		group := tview.NewInputField().SetLabel(kit.T("rules.column.policy") + " ").SetText(entry.ProxyGroup)
+		if entry.Kind == core.BuiltInRuleLiteral {
 			form.AddFormItem(content)
-		} else if entry.Kind == mihomotui.BuiltInRuleProvider {
+		} else if entry.Kind == core.BuiltInRuleProvider {
 			form.AddFormItem(url).AddFormItem(behavior).AddFormItem(format).AddFormItem(interval)
 		}
 		form.AddFormItem(group)
-		form.AddButton(T("common.save"), func() {
+		form.AddButton(kit.T("common.save"), func() {
 			entry.Rule, entry.URL, entry.Behavior, entry.Format, entry.ProxyGroup = content.GetText(), url.GetText(), behavior.GetText(), format.GetText(), group.GetText()
-			if _, err := fmt.Sscanf(interval.GetText(), "%d", &entry.Interval); entry.Kind == mihomotui.BuiltInRuleProvider && err != nil {
-				ShowAlertModal(app, pages, T("rules.builtin.invalid_input"), T("rules.builtin.interval_positive"))
+			if _, err := fmt.Sscanf(interval.GetText(), "%d", &entry.Interval); entry.Kind == core.BuiltInRuleProvider && err != nil {
+				widget.ShowAlertModal(app, pages, kit.T("rules.builtin.invalid_input"), kit.T("rules.builtin.interval_positive"))
 				return
 			}
 			close()
 			done(entry)
-		}).AddButton(T("common.cancel"), close)
+		}).AddButton(kit.T("common.cancel"), close)
 		return form, form
 	})
 }

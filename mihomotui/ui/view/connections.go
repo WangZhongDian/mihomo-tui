@@ -1,4 +1,4 @@
-package ui
+package view
 
 import (
 	"fmt"
@@ -6,7 +6,8 @@ import (
 	"time"
 
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/kit"
 )
 
 func formatSize(kb float64) string {
@@ -31,7 +32,7 @@ func formatSpeed(bps float64) string {
 
 // NewConnectionsPage 创建连接页面
 func NewConnectionsPage(app *tview.Application) tview.Primitive {
-	connections := []mihomotui.Connection{}
+	connections := []core.Connection{}
 
 	activeTab := true // true=活跃, false=已关闭
 	filterKeyword := ""
@@ -42,11 +43,11 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 		SetText("")
 
 	// 关闭全部按钮
-	closeAllBtn := tview.NewButton(" " + T("connections.close_all") + " ")
+	closeAllBtn := tview.NewButton(" " + kit.T("connections.close_all") + " ")
 	closeAllBtn.SetBorder(false)
 	closeAllBtn.SetSelectedFunc(func() {
 		go func() {
-			api, err := mihomotui.GetMihomoAPI()
+			api, err := core.GetMihomoAPI()
 			if err != nil {
 				return
 			}
@@ -60,14 +61,14 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 		AddItem(closeAllBtn, 12, 0, true)
 
 	// Tab 切换：活跃 / 已关闭
-	activeBtn := tview.NewButton(" " + T("connections.active") + " ")
+	activeBtn := tview.NewButton(" " + kit.T("connections.active") + " ")
 	activeBtn.SetBorder(false)
-	closedBtn := tview.NewButton(" " + T("connections.closed") + " ")
+	closedBtn := tview.NewButton(" " + kit.T("connections.closed") + " ")
 	closedBtn.SetBorder(false)
 
 	// 过滤输入框
 	inputField := tview.NewInputField().
-		SetPlaceholder(" " + T("connections.filter")).
+		SetPlaceholder(" " + kit.T("connections.filter")).
 		SetFieldBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 	inputField.SetBorder(true)
 
@@ -96,8 +97,8 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 				totalUp += c.Upload
 			}
 		}
-		statsText.SetText(Tf("connections.stats", map[string]any{
-			"Color": mihomotui.ColorWarn, "Count": activeCount,
+		statsText.SetText(kit.Tf("connections.stats", map[string]any{
+			"Color": core.ColorWarn, "Count": activeCount,
 			"Download": formatSize(totalDown), "Upload": formatSize(totalUp),
 		}))
 	}
@@ -109,8 +110,8 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 
 		// 表头
 		headers := []string{
-			T("connections.header.host"), T("connections.header.download"), T("connections.header.upload"),
-			T("connections.header.download_speed"), T("connections.header.upload_speed"), T("connections.header.chain"),
+			kit.T("connections.header.host"), kit.T("connections.header.download"), kit.T("connections.header.upload"),
+			kit.T("connections.header.download_speed"), kit.T("connections.header.upload_speed"), kit.T("connections.header.chain"),
 		}
 		for i, h := range headers {
 			cell := tview.NewTableCell("[::b] " + h + " ").
@@ -131,18 +132,18 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 				continue
 			}
 
-			activeMarker := "[" + mihomotui.ColorOK + "]●[-] "
+			activeMarker := "[" + core.ColorOK + "]●[-] "
 			if !c.Active {
-				activeMarker = "[" + mihomotui.ColorMuted + "]○[-] "
+				activeMarker = "[" + core.ColorMuted + "]○[-] "
 			}
 
-			table.SetCell(row, 0, tview.NewTableCell(" "+activeMarker+SanitizeDisplayText(c.Host)))
+			table.SetCell(row, 0, tview.NewTableCell(" "+activeMarker+kit.SanitizeDisplayText(c.Host)))
 			table.SetCell(row, 1, tview.NewTableCell(" "+formatSize(c.Download)))
 			table.SetCell(row, 2, tview.NewTableCell(" "+formatSize(c.Upload)))
 			table.SetCell(row, 3, tview.NewTableCell(" "+formatSpeed(c.DownSpeed)))
 			table.SetCell(row, 4, tview.NewTableCell(" "+formatSpeed(c.UpSpeed)))
 			// 链路里包含节点名，可能含国旗 emoji，统一归一化避免宽度错位。
-			table.SetCell(row, 5, tview.NewTableCell(" "+SanitizeDisplayText(c.Chain)))
+			table.SetCell(row, 5, tview.NewTableCell(" "+kit.SanitizeDisplayText(c.Chain)))
 			row++
 		}
 
@@ -166,15 +167,15 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 	})
 
 	// 速度计算状态
-	var prevConns []mihomotui.Connection
+	var prevConns []core.Connection
 	var prevTime time.Time
 
-	refreshWithSpeed := func(newConns []mihomotui.Connection) {
+	refreshWithSpeed := func(newConns []core.Connection) {
 		now := time.Now()
 		if !prevTime.IsZero() && len(prevConns) > 0 {
 			elapsed := now.Sub(prevTime).Seconds()
 			if elapsed > 0 {
-				prevMap := make(map[string]mihomotui.Connection)
+				prevMap := make(map[string]core.Connection)
 				for _, c := range prevConns {
 					prevMap[c.ID] = c
 				}
@@ -193,7 +194,7 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 				}
 			}
 		}
-		prevConns = make([]mihomotui.Connection, len(newConns))
+		prevConns = make([]core.Connection, len(newConns))
 		copy(prevConns, newConns)
 		prevTime = now
 		connections = newConns
@@ -205,7 +206,7 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
-			api, err := mihomotui.GetMihomoAPI()
+			api, err := core.GetMihomoAPI()
 			if err != nil {
 				continue
 			}

@@ -1,21 +1,21 @@
-package ui
+package view
 
 import (
 	"strings"
 	"testing"
 
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
 )
 
 func TestBuildSubCardTextRedactsSubscriptionURL(t *testing.T) {
-	old := *mihomotui.GlobalConfig()
-	t.Cleanup(func() { mihomotui.SetGlobalConfig(old) })
-	mihomotui.SetGlobalConfig(mihomotui.Config{
-		Subscriptions: []mihomotui.SubscriptionMeta{{
+	old := *core.GlobalConfig()
+	t.Cleanup(func() { core.SetGlobalConfig(old) })
+	core.SetGlobalConfig(core.Config{
+		Subscriptions: []core.SubscriptionMeta{{
 			ID: "sub-1", Name: "demo",
 			URL: "https://token:password@example.com/sub?auth=secret",
 		}},
-		SubscriptionPools: []mihomotui.SubscriptionPool{{
+		SubscriptionPools: []core.SubscriptionPool{{
 			ID: "pool-1", Name: "运行池", Enabled: true, Members: []string{"sub-1"}, ActiveMemberID: "sub-1",
 		}},
 	})

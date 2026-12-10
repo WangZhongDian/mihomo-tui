@@ -1,8 +1,9 @@
-package ui
+package widget
 
 import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"mihomotui/mihomotui/ui/kit"
 )
 
 // scrollBar 是纵向滑动条：只占一列，用背景色块绘制滑块。
@@ -28,8 +29,8 @@ type scrollBar struct {
 	dragging bool
 }
 
-// newScrollBar 创建纵向滑动条。
-func newScrollBar(visible func() (total, top, height int), onDrag func(top int)) *scrollBar {
+// NewScrollBar 创建纵向滑动条。
+func NewScrollBar(visible func() (total, top, height int), onDrag func(top int)) *scrollBar {
 	sb := &scrollBar{
 		Box:     tview.NewBox(),
 		visible: visible,
@@ -77,8 +78,8 @@ func (s *scrollBar) Draw(screen tcell.Screen) {
 		thumbTop = (h - thumb) * top / maxTop
 	}
 
-	trackStyle := tcell.StyleDefault.Background(colorBorder).Foreground(colorBorder)
-	thumbStyle := tcell.StyleDefault.Background(colorAccent).Foreground(colorAccent)
+	trackStyle := tcell.StyleDefault.Background(kit.ColorBorder).Foreground(kit.ColorBorder)
+	thumbStyle := tcell.StyleDefault.Background(kit.ColorAccent).Foreground(kit.ColorAccent)
 
 	for row := 0; row < h; row++ {
 		style := trackStyle

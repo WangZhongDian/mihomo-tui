@@ -6,18 +6,18 @@ import (
 	"io"
 	"os"
 
-	"mihomotui/mihomotui"
-	"mihomotui/mihomotui/ui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/view"
 )
 
-// Version 通过 mihomotui.Version 统一维护
+// Version 通过 core.Version 统一维护
 
 // RunTUI 启动 TUI 客户端
 func RunTUI(dir string, standalone bool) {
 	if dir != "" {
-		mihomotui.SetCustomConfigDir(dir)
+		core.SetCustomConfigDir(dir)
 	}
-	if err := ui.Run(standalone); err != nil {
+	if err := view.Run(standalone); err != nil {
 		fmt.Fprintf(os.Stderr, "启动 TUI 失败: %v\n", err)
 		os.Exit(1)
 	}
@@ -30,12 +30,12 @@ func RunServer(args []string, globalDir string) {
 	serverFlags.Parse(args)
 
 	if *serverDir != "" {
-		mihomotui.SetCustomConfigDir(*serverDir)
+		core.SetCustomConfigDir(*serverDir)
 	} else if globalDir != "" {
-		mihomotui.SetCustomConfigDir(globalDir)
+		core.SetCustomConfigDir(globalDir)
 	}
 
-	if err := mihomotui.RunDaemon(); err != nil {
+	if err := core.RunDaemon(); err != nil {
 		fmt.Fprintf(os.Stderr, "启动服务失败: %v\n", err)
 		os.Exit(1)
 	}
@@ -45,7 +45,7 @@ func RunServer(args []string, globalDir string) {
 // args 可含 --kernel-was-running=true|false，供 install.sh 在 stop 前传入快照。
 func RunInstallService(dir string, args []string) {
 	if dir != "" {
-		mihomotui.SetCustomConfigDir(dir)
+		core.SetCustomConfigDir(dir)
 	}
 	fs := flag.NewFlagSet("install_service", flag.ExitOnError)
 	kernelHint := fs.String("kernel-was-running", "", "安装前 mihomo 内核是否在运行 (true/false)；省略则自动探测或读环境变量")
@@ -78,11 +78,11 @@ func RunUninstallService() {
 // RunDoctor 输出系统代理注入的逐项诊断，帮助定位"开了但没生效"。
 // 只读：不修改任何文件或环境变量。
 func RunDoctor() {
-	diag := mihomotui.DiagnoseSystemProxy()
+	diag := core.DiagnoseSystemProxy()
 	fmt.Println("mihomo-tui 系统代理诊断（只读，不修改任何配置）")
 	fmt.Println()
 	fmt.Printf("配置目录      : %s\n", diag.ConfigDir)
-	fmt.Printf("当前用户      : uid=%d  home=%s\n", os.Geteuid(), mihomotui.SystemProxyTargetHomeForDisplay())
+	fmt.Printf("当前用户      : uid=%d  home=%s\n", os.Geteuid(), core.SystemProxyTargetHomeForDisplay())
 	if sudoUser := os.Getenv("SUDO_USER"); sudoUser != "" {
 		fmt.Printf("SUDO_USER     : %s（注入目标为发起 sudo 的用户）\n", sudoUser)
 	}
@@ -144,12 +144,12 @@ func RunUnsetShellEnv() {
 
 // RunVersion 输出版本信息
 func RunVersion() {
-	fmt.Printf("mihomo-tui %s\n", mihomotui.Version)
+	fmt.Printf("mihomo-tui %s\n", core.Version)
 }
 
 // RunTUNDiagnose 输出 TUN 路由修复的 dry-run 计划，不会修改系统网络。
 func RunTUNDiagnose() {
-	commands, err := mihomotui.DescribeTUNRouting()
+	commands, err := core.DescribeTUNRouting()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "TUN 路由诊断失败: %v\n", err)
 		os.Exit(1)
@@ -171,12 +171,12 @@ func RunTUNDebug(dir string, args []string) {
 	}
 	if *apply {
 		if dir != "" {
-			mihomotui.SetCustomConfigDir(dir)
-		} else if mihomotui.GetCustomConfigDir() == "" {
-			mihomotui.SetCustomConfigDir("/var/lib/mihomo-tui")
+			core.SetCustomConfigDir(dir)
+		} else if core.GetCustomConfigDir() == "" {
+			core.SetCustomConfigDir("/var/lib/mihomo-tui")
 		}
 	}
-	if err := mihomotui.InitConsoleLogger(os.Stdout, "debug"); err != nil {
+	if err := core.InitConsoleLogger(os.Stdout, "debug"); err != nil {
 		fmt.Printf("初始化 stdout 调试日志失败: %v\n", err)
 		os.Exit(1)
 	}
@@ -185,7 +185,7 @@ func RunTUNDebug(dir string, args []string) {
 	} else {
 		fmt.Println("mihomo-tui TUN 路由调试（只读；未修改系统网络）：")
 	}
-	if err := mihomotui.DebugTUNRouting(os.Stdout, *apply); err != nil {
+	if err := core.DebugTUNRouting(os.Stdout, *apply); err != nil {
 		fmt.Printf("TUN 路由调试失败: %v\n", err)
 		os.Exit(1)
 	}
@@ -201,15 +201,15 @@ func RunCleanup(args []string) {
 	tunOnly := fs.Bool("tun-only", false, "只清理 TUN 路由规则，保留用户 shell 中的系统代理环境变量")
 	_ = fs.Parse(args)
 
-	if os.Geteuid() == 0 && mihomotui.GetCustomConfigDir() == "" {
-		mihomotui.SetCustomConfigDir("/var/lib/mihomo-tui")
+	if os.Geteuid() == 0 && core.GetCustomConfigDir() == "" {
+		core.SetCustomConfigDir("/var/lib/mihomo-tui")
 	}
 	if *tunOnly {
-		mihomotui.CleanupTUNRoutingOnly()
+		core.CleanupTUNRoutingOnly()
 		fmt.Println("✅ TUN 路由规则清理完成（系统代理环境变量保留）")
 		return
 	}
-	mihomotui.CleanupEnvironment()
+	core.CleanupEnvironment()
 	fmt.Println("✅ 环境清理完成")
 }
 
@@ -223,19 +223,19 @@ func RunSubscriptionImport(args []string, globalDir string) {
 	useProxy := fs.Bool("via-local-proxy", false, "刷新远端 URL 时通过本地 mihomo HTTP 代理")
 	fs.Parse(args)
 	if globalDir != "" {
-		mihomotui.SetCustomConfigDir(globalDir)
+		core.SetCustomConfigDir(globalDir)
 	}
 	if (*urlValue != "" && (*fileValue != "" || *stdin)) || (*fileValue != "" && *stdin) || (*urlValue == "" && *fileValue == "" && !*stdin) {
 		fmt.Fprintln(os.Stderr, "必须且只能指定 --url、--file 或 --stdin")
 		os.Exit(2)
 	}
-	client, err := mihomotui.GetIPCClient()
+	client, err := core.GetIPCClient()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "连接 IPC 服务失败: %v\n", err)
 		os.Exit(1)
 	}
 	if *urlValue != "" {
-		err = client.IPCImportSubscriptionWithRequest(mihomotui.SubscriptionImportRequest{Name: *name, URL: *urlValue, SourceType: mihomotui.SubscriptionSourceURL, UseLocalProxy: *useProxy})
+		err = client.IPCImportSubscriptionWithRequest(core.SubscriptionImportRequest{Name: *name, URL: *urlValue, SourceType: core.SubscriptionSourceURL, UseLocalProxy: *useProxy})
 	} else {
 		var data []byte
 		if *stdin {
@@ -248,7 +248,7 @@ func RunSubscriptionImport(args []string, globalDir string) {
 			if *stdin {
 				source = "stdin"
 			}
-			err = client.IPCImportSubscriptionContent(*name, source, mihomotui.SubscriptionSourceFile, string(data), false)
+			err = client.IPCImportSubscriptionContent(*name, source, core.SubscriptionSourceFile, string(data), false)
 		}
 	}
 	if err != nil {
@@ -259,16 +259,16 @@ func RunSubscriptionImport(args []string, globalDir string) {
 }
 
 // ipcClientOrExit 连接已运行的 IPC 守护进程；失败时打印提示并退出。
-func ipcClientOrExit() *mihomotui.IPCClient {
-	if err := mihomotui.IPCProbeDaemon(); err != nil {
-		if mihomotui.IsIPCPermissionError(err) {
+func ipcClientOrExit() *core.IPCClient {
+	if err := core.IPCProbeDaemon(); err != nil {
+		if core.IsIPCPermissionError(err) {
 			fmt.Fprintf(os.Stderr, "连接 IPC 服务失败: %v\n", err)
 		} else {
 			fmt.Fprintf(os.Stderr, "连接 IPC 服务失败: %v\n请先启动守护进程：sudo systemctl start mihomo-tui  或  mihomo-tui server\n", err)
 		}
 		os.Exit(1)
 	}
-	client, err := mihomotui.GetIPCClient()
+	client, err := core.GetIPCClient()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "连接 IPC 服务失败: %v\n", err)
 		os.Exit(1)
@@ -276,7 +276,7 @@ func ipcClientOrExit() *mihomotui.IPCClient {
 	return client
 }
 
-func printMihomoStatus(status *mihomotui.MihomoStatusResponse) {
+func printMihomoStatus(status *core.MihomoStatusResponse) {
 	if status == nil {
 		fmt.Println("内核状态: 未知")
 		return
@@ -303,7 +303,7 @@ func RunMihomoStart() {
 	client := ipcClientOrExit()
 	if err := client.IPCStartMihomo(); err != nil {
 		fmt.Fprintf(os.Stderr, "启动内核失败: %v\n", err)
-		if mihomotui.IsIPCPermissionError(err) {
+		if core.IsIPCPermissionError(err) {
 			fmt.Fprintln(os.Stderr, "提示: root 守护进程下请使用 sudo mihomo-tui start")
 		}
 		os.Exit(1)
@@ -311,8 +311,8 @@ func RunMihomoStart() {
 	fmt.Println("✅ 内核已启动")
 	// 内核起来后端口已监听，按偏好对账：偏好为开启时补齐注入块。
 	// 端口尚未就绪时 ReconcileSystemProxyEnvIfUsable 会跳过，避免注入死端口。
-	if _, skipped, rerr := mihomotui.ReconcileSystemProxyEnvIfUsable(); rerr != nil {
-		mihomotui.Warnf("启动后对账系统代理环境变量失败: %v", rerr)
+	if _, skipped, rerr := core.ReconcileSystemProxyEnvIfUsable(); rerr != nil {
+		core.Warnf("启动后对账系统代理环境变量失败: %v", rerr)
 	} else if skipped {
 		fmt.Println("⚠️  内核已启动但代理端口尚未监听，暂未注入系统代理；稍后可重新开启")
 	}
@@ -327,7 +327,7 @@ func RunMihomoStop() {
 	client := ipcClientOrExit()
 	if err := client.IPCStopMihomo(); err != nil {
 		fmt.Fprintf(os.Stderr, "停止内核失败: %v\n", err)
-		if mihomotui.IsIPCPermissionError(err) {
+		if core.IsIPCPermissionError(err) {
 			fmt.Fprintln(os.Stderr, "提示: root 守护进程下请使用 sudo mihomo-tui stop")
 		}
 		os.Exit(1)
@@ -335,13 +335,13 @@ func RunMihomoStop() {
 	fmt.Println("✅ 内核已停止")
 
 	// 系统代理是本用户的本地偏好，必须在客户端（而非 root daemon）侧关闭。
-	disabled, derr := mihomotui.DisableSystemProxyOnKernelStop()
+	disabled, derr := core.DisableSystemProxyOnKernelStop()
 	if derr != nil {
 		fmt.Fprintf(os.Stderr, "⚠️  自动关闭系统代理失败: %v\n", derr)
 		fmt.Fprintln(os.Stderr, "   请手动关闭，或执行 mihomo-tui cleanup")
 	} else if disabled {
 		fmt.Println("✅ 已自动关闭系统代理（避免新终端指向已停止的代理端口）")
-		fmt.Println(mihomotui.SystemProxyClearHint())
+		fmt.Println(core.SystemProxyClearHint())
 	}
 }
 
@@ -350,7 +350,7 @@ func RunMihomoRestart() {
 	client := ipcClientOrExit()
 	if err := client.IPCRestartMihomo(); err != nil {
 		fmt.Fprintf(os.Stderr, "重启内核失败: %v\n", err)
-		if mihomotui.IsIPCPermissionError(err) {
+		if core.IsIPCPermissionError(err) {
 			fmt.Fprintln(os.Stderr, "提示: root 守护进程下请使用 sudo mihomo-tui restart")
 		}
 		os.Exit(1)
@@ -358,8 +358,8 @@ func RunMihomoRestart() {
 	fmt.Println("✅ 内核已重启")
 	// 内核重启后端口重新监听，按偏好对账一次：若此前因停内核被关闭则保持关闭，
 	// 若仍开启则确保注入块端口与当前配置一致。端口未就绪时自动跳过。
-	if _, _, rerr := mihomotui.ReconcileSystemProxyEnvIfUsable(); rerr != nil {
-		mihomotui.Warnf("重启后对账系统代理环境变量失败: %v", rerr)
+	if _, _, rerr := core.ReconcileSystemProxyEnvIfUsable(); rerr != nil {
+		core.Warnf("重启后对账系统代理环境变量失败: %v", rerr)
 	}
 	if status, err := client.IPCGetMihomoStatus(); err == nil {
 		printMihomoStatus(status)

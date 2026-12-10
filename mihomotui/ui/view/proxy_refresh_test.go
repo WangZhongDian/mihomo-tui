@@ -1,23 +1,24 @@
-package ui
+package view
 
 import (
 	"strings"
 	"testing"
 
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/kit"
 )
 
 // testGroup 构造一个测试用策略组。
-func testGroup(name, now string, nodes ...mihomotui.ProxyNode) mihomotui.ProxyGroup {
-	return mihomotui.ProxyGroup{Name: name, Type: "Selector", Now: now, Nodes: nodes}
+func testGroup(name, now string, nodes ...core.ProxyNode) core.ProxyGroup {
+	return core.ProxyGroup{Name: name, Type: "Selector", Now: now, Nodes: nodes}
 }
 
-func node(name string, delay int) mihomotui.ProxyNode {
-	return mihomotui.ProxyNode{Name: name, Type: "Shadowsocks", Delay: delay}
+func node(name string, delay int) core.ProxyNode {
+	return core.ProxyNode{Name: name, Type: "Shadowsocks", Delay: delay}
 }
 
-func nodeNames(nodes []mihomotui.ProxyNode) []string {
+func nodeNames(nodes []core.ProxyNode) []string {
 	out := make([]string, len(nodes))
 	for i, n := range nodes {
 		out[i] = n.Name
@@ -28,9 +29,9 @@ func nodeNames(nodes []mihomotui.ProxyNode) []string {
 // 服务端按延迟重新排序后，合并结果必须保持客户端已有顺序，
 // 否则卡片位置会随每次刷新漂移。
 func TestMergeProxyNodesPreservesOrder(t *testing.T) {
-	existing := []mihomotui.ProxyNode{node("A", 300), node("B", 100), node("C", 500)}
+	existing := []core.ProxyNode{node("A", 300), node("B", 100), node("C", 500)}
 	// 服务端按延迟升序返回，顺序完全不同。
-	incoming := []mihomotui.ProxyNode{node("B", 90), node("A", 310), node("C", 520), node("D", 60)}
+	incoming := []core.ProxyNode{node("B", 90), node("A", 310), node("C", 520), node("D", 60)}
 
 	got := mergeProxyNodes(existing, incoming)
 	if names := nodeNames(got); strings.Join(names, ",") != "A,B,C,D" {
@@ -44,8 +45,8 @@ func TestMergeProxyNodesPreservesOrder(t *testing.T) {
 
 // 远端不再出现的节点要被移除，而不是继续显示过期数据。
 func TestMergeProxyNodesDropsVanishedNodes(t *testing.T) {
-	existing := []mihomotui.ProxyNode{node("A", 100), node("GONE", 200)}
-	incoming := []mihomotui.ProxyNode{node("A", 110)}
+	existing := []core.ProxyNode{node("A", 100), node("GONE", 200)}
+	incoming := []core.ProxyNode{node("A", 110)}
 
 	got := mergeProxyNodes(existing, incoming)
 	if names := nodeNames(got); strings.Join(names, ",") != "A" {
@@ -55,18 +56,18 @@ func TestMergeProxyNodesDropsVanishedNodes(t *testing.T) {
 
 // 「测试中」是本地临时状态，不能被远端返回的旧延迟覆盖。
 func TestMergeProxyNodesKeepsTestingState(t *testing.T) {
-	existing := []mihomotui.ProxyNode{node("A", mihomotui.DelayTesting)}
-	incoming := []mihomotui.ProxyNode{node("A", 123)}
+	existing := []core.ProxyNode{node("A", core.DelayTesting)}
+	incoming := []core.ProxyNode{node("A", 123)}
 
 	got := mergeProxyNodes(existing, incoming)
-	if got[0].Delay != mihomotui.DelayTesting {
+	if got[0].Delay != core.DelayTesting {
 		t.Fatalf("测试中状态被覆盖为 %d", got[0].Delay)
 	}
 }
 
 // 首次加载（本地无数据）直接采用服务端顺序。
 func TestMergeProxyNodesFirstLoadUsesServerOrder(t *testing.T) {
-	incoming := []mihomotui.ProxyNode{node("B", 90), node("A", 310)}
+	incoming := []core.ProxyNode{node("B", 90), node("A", 310)}
 	got := mergeProxyNodes(nil, incoming)
 	if names := nodeNames(got); strings.Join(names, ",") != "B,A" {
 		t.Fatalf("首次加载应采用服务端顺序，实际 %v", names)
@@ -76,7 +77,7 @@ func TestMergeProxyNodesFirstLoadUsesServerOrder(t *testing.T) {
 // 渲染签名只反映影响画面的因素：数据不变则签名不变（可跳过重绘）。
 func TestProxyRenderSignatureStable(t *testing.T) {
 	state := &proxyViewState{}
-	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G", "A", node("A", 100), node("B", 200))})
+	state.applyServerGroups([]core.ProxyGroup{testGroup("G", "A", node("A", 100), node("B", 200))})
 
 	base := state.signature(20, 4, 2)
 	if again := state.signature(20, 4, 2); again != base {
@@ -91,7 +92,7 @@ func TestProxyRenderSignatureStable(t *testing.T) {
 
 	// 滚动位置变化 → 签名变化（否则滚轮滚了画面不动）。
 	state = &proxyViewState{}
-	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G", "A", node("A", 100), node("B", 200))})
+	state.applyServerGroups([]core.ProxyGroup{testGroup("G", "A", node("A", 100), node("B", 200))})
 	p0 := state.signature(20, 4, 2)
 	state.scrollTop = 1
 	if p1 := state.signature(20, 4, 2); p1 == p0 {
@@ -100,7 +101,7 @@ func TestProxyRenderSignatureStable(t *testing.T) {
 
 	// 宽度变化 → 签名变化（终端缩放需要重排）。
 	state = &proxyViewState{}
-	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G", "A", node("A", 100))})
+	state.applyServerGroups([]core.ProxyGroup{testGroup("G", "A", node("A", 100))})
 	if state.signature(20, 4, 2) == state.signature(30, 4, 2) {
 		t.Fatal("宽度变化后签名应不同")
 	}
@@ -110,7 +111,7 @@ func TestProxyRenderSignatureStable(t *testing.T) {
 // 后台同步（服务端重排 + 延迟变化）后滚动位置与光标必须保持不变。
 func TestApplyServerGroupsKeepsPageAndSelection(t *testing.T) {
 	state := &proxyViewState{}
-	state.applyServerGroups([]mihomotui.ProxyGroup{
+	state.applyServerGroups([]core.ProxyGroup{
 		testGroup("G", "n4",
 			node("n1", 100), node("n2", 110), node("n3", 120), node("n4", 130),
 			node("n5", 140), node("n6", 150), node("n7", 160), node("n8", 170)),
@@ -119,7 +120,7 @@ func TestApplyServerGroupsKeepsPageAndSelection(t *testing.T) {
 	state.cursorName = "n7"
 
 	// 服务端按延迟重排，顺序完全打乱，且延迟有变化。
-	state.applyServerGroups([]mihomotui.ProxyGroup{
+	state.applyServerGroups([]core.ProxyGroup{
 		testGroup("G", "n4",
 			node("n8", 90), node("n7", 95), node("n6", 96), node("n5", 97),
 			node("n4", 98), node("n3", 99), node("n2", 100), node("n1", 101)),
@@ -187,7 +188,7 @@ func TestSyncGroupDropdownRebuildDoesNotFire(t *testing.T) {
 // 当前策略组被删除时安全回退到第一个组，不 panic、不残留旧光标。
 func TestGroupVanishedFallsBackSafely(t *testing.T) {
 	state := &proxyViewState{}
-	state.applyServerGroups([]mihomotui.ProxyGroup{
+	state.applyServerGroups([]core.ProxyGroup{
 		testGroup("G1", "", node("a", 1)),
 		testGroup("G2", "", node("b", 2)),
 	})
@@ -195,7 +196,7 @@ func TestGroupVanishedFallsBackSafely(t *testing.T) {
 	state.cursorName = "b"
 	state.scrollTop = 1
 
-	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G1", "", node("a", 3))})
+	state.applyServerGroups([]core.ProxyGroup{testGroup("G1", "", node("a", 3))})
 
 	if state.groupName != "G1" {
 		t.Fatalf("组消失后应回退到第一个组，实际 %q", state.groupName)
@@ -210,12 +211,12 @@ func TestGroupVanishedFallsBackSafely(t *testing.T) {
 
 // 测速重排后，光标与滚动位置都要跟随原来选中的节点。
 func TestSortAndFollowCursor(t *testing.T) {
-	nodes := []mihomotui.ProxyNode{
+	nodes := []core.ProxyNode{
 		node("n1", 900), node("n2", 800), node("n3", 700), node("n4", 600),
 		node("n5", 500), node("n6", 100), node("n7", 400), node("n8", 300),
 	}
 	state := &proxyViewState{}
-	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G", "", nodes...)})
+	state.applyServerGroups([]core.ProxyGroup{testGroup("G", "", nodes...)})
 	state.cursorName = "n6" // 原来在滚动区域中段（索引 5，每行 2 个）
 	state.scrollTop = 1
 
@@ -237,7 +238,7 @@ func TestSortAndFollowCursor(t *testing.T) {
 // 单节点测速结果按名称写回，且重排后仍能定位到同一节点。
 func TestNodeDelayAppliedByName(t *testing.T) {
 	state := &proxyViewState{}
-	state.applyServerGroups([]mihomotui.ProxyGroup{
+	state.applyServerGroups([]core.ProxyGroup{
 		testGroup("G", "", node("A", 100), node("B", 200)),
 	})
 
@@ -267,23 +268,23 @@ func TestNodeDelayAppliedByName(t *testing.T) {
 // 批量测速把「测试中」收尾为超时，不会残留永久「测试中」状态。
 func TestResolveTestingFallsBackToTimeout(t *testing.T) {
 	state := &proxyViewState{}
-	state.applyServerGroups([]mihomotui.ProxyGroup{
+	state.applyServerGroups([]core.ProxyGroup{
 		testGroup("G", "", node("A", 100), node("B", 200)),
 	})
 	state.markGroupTesting("G")
 	for _, n := range state.currentGroup().Nodes {
-		if n.Delay != mihomotui.DelayTesting {
+		if n.Delay != core.DelayTesting {
 			t.Fatalf("节点未标记为测试中: %+v", n)
 		}
 	}
 	state.applyDelays("G", map[string]int{"A": 88})
-	state.resolveTesting("G", mihomotui.DelayTimeout)
+	state.resolveTesting("G", core.DelayTimeout)
 
 	group := state.currentGroup()
 	if group.Nodes[indexOfNode(group.Nodes, "A")].Delay != 88 {
 		t.Fatalf("已返回结果的节点不应被收尾: %+v", group.Nodes)
 	}
-	if group.Nodes[indexOfNode(group.Nodes, "B")].Delay != mihomotui.DelayTimeout {
+	if group.Nodes[indexOfNode(group.Nodes, "B")].Delay != core.DelayTimeout {
 		t.Fatalf("未返回结果的节点应收尾为超时: %+v", group.Nodes)
 	}
 }
@@ -311,17 +312,17 @@ func TestClampScrollKeepsValidPosition(t *testing.T) {
 	}
 }
 
-// 冒烟测试：页面能在模拟终端上完整绘制，并实现 Page / Shower 生命周期。
+// 冒烟测试：页面能在模拟终端上完整绘制，并实现 kit.Page / kit.Shower 生命周期。
 func TestProxyPageDrawsAndImplementsLifecycle(t *testing.T) {
 	useTestLanguage(t, "zh-CN")
 	app := tview.NewApplication()
 	page := NewProxyPage(app)
 
-	if _, ok := page.(Page); !ok {
-		t.Fatal("代理页必须实现 Page（切走时停止接收数据）")
+	if _, ok := page.(kit.Page); !ok {
+		t.Fatal("代理页必须实现 kit.Page（切走时停止接收数据）")
 	}
-	if _, ok := page.(Shower); !ok {
-		t.Fatal("代理页必须实现 Shower（切回时刷新一次）")
+	if _, ok := page.(kit.Shower); !ok {
+		t.Fatal("代理页必须实现 kit.Shower（切回时刷新一次）")
 	}
 
 	lines := renderPrimitive(t, page, 100, 24)

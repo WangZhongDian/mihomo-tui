@@ -1,4 +1,4 @@
-package mihomotui
+package core
 
 // APIResponse 通用 IPC API 响应包装
 type APIResponse struct {

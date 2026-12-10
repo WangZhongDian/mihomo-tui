@@ -1,10 +1,11 @@
-package ui
+package widget
 
 import (
 	"fmt"
 	"strings"
 
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/kit"
 )
 
 // 延迟分档阈值（毫秒）。分档含义：
@@ -25,39 +26,39 @@ const (
 // DelayColor 根据延迟值返回对应的颜色标签
 func DelayColor(delay int) string {
 	switch {
-	case delay == mihomotui.DelayUntested:
-		return mihomotui.ColorMuted
-	case delay == mihomotui.DelayTesting:
-		return mihomotui.ColorWarn
-	case delay == mihomotui.DelayTimeout:
-		return mihomotui.ColorError
+	case delay == core.DelayUntested:
+		return core.ColorMuted
+	case delay == core.DelayTesting:
+		return core.ColorWarn
+	case delay == core.DelayTimeout:
+		return core.ColorError
 	case delay < 0:
-		return mihomotui.ColorMuted
+		return core.ColorMuted
 	case delay <= DelayFastThresholdMs:
-		return mihomotui.ColorOK
+		return core.ColorOK
 	case delay <= DelayNormalThresholdMs:
-		return mihomotui.ColorInfo
+		return core.ColorInfo
 	case delay <= DelaySlowThresholdMs:
-		return mihomotui.ColorWarn
+		return core.ColorWarn
 	default:
-		return mihomotui.ColorError
+		return core.ColorError
 	}
 }
 
 // DelayText 根据延迟值返回对应的显示文本
 func DelayText(delay int) string {
 	switch delay {
-	case mihomotui.DelayUntested:
-		return T("proxy.delay.untested")
-	case mihomotui.DelayTesting:
-		return T("proxy.delay.testing")
-	case mihomotui.DelayTimeout:
+	case core.DelayUntested:
+		return kit.T("proxy.delay.untested")
+	case core.DelayTesting:
+		return kit.T("proxy.delay.testing")
+	case core.DelayTimeout:
 		return delayTimeoutDisplayText
 	default:
 		if delay >= 0 {
 			return fmt.Sprintf("%dms", delay)
 		}
-		return T("proxy.delay.unknown")
+		return kit.T("proxy.delay.unknown")
 	}
 }
 
@@ -72,13 +73,13 @@ func ProgressBar(width int, percent float64) string {
 		filled = min(int(percent/100*float64(width)), width)
 	}
 	var sb strings.Builder
-	sb.WriteString("[" + mihomotui.ColorInfo + "]")
+	sb.WriteString("[" + core.ColorInfo + "]")
 	sb.WriteString(strings.Repeat("━", filled))
 	if filled > 0 && filled < width {
 		// 已填充部分的末端用圆头收口。
 		sb.WriteString("╸")
 	}
-	sb.WriteString("[-][" + mihomotui.ColorMuted + "]")
+	sb.WriteString("[-][" + core.ColorMuted + "]")
 	remaining := width - filled
 	if filled > 0 && filled < width {
 		remaining--

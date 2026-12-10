@@ -1,9 +1,9 @@
-package ui
+package widget
 
 import (
 	"testing"
 
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
 )
 
 // 延迟分档：<=200 绿、<=400 蓝、<=600 黄、>600 红；超时用 timeout 文案。
@@ -12,23 +12,23 @@ func TestDelayColorThresholds(t *testing.T) {
 		delay int
 		want  string
 	}{
-		{0, mihomotui.ColorOK},
-		{1, mihomotui.ColorOK},
-		{199, mihomotui.ColorOK},
-		{200, mihomotui.ColorOK},   // 边界归入"以内"
-		{201, mihomotui.ColorInfo}, // 超过 200 变蓝
-		{399, mihomotui.ColorInfo},
-		{400, mihomotui.ColorInfo}, // 边界归入较快档
-		{401, mihomotui.ColorWarn}, // 超过 400 变黄
-		{599, mihomotui.ColorWarn},
-		{600, mihomotui.ColorWarn},  // 边界归入较快档
-		{601, mihomotui.ColorError}, // 超过 600 变红
-		{9999, mihomotui.ColorError},
+		{0, core.ColorOK},
+		{1, core.ColorOK},
+		{199, core.ColorOK},
+		{200, core.ColorOK},   // 边界归入"以内"
+		{201, core.ColorInfo}, // 超过 200 变蓝
+		{399, core.ColorInfo},
+		{400, core.ColorInfo}, // 边界归入较快档
+		{401, core.ColorWarn}, // 超过 400 变黄
+		{599, core.ColorWarn},
+		{600, core.ColorWarn},  // 边界归入较快档
+		{601, core.ColorError}, // 超过 600 变红
+		{9999, core.ColorError},
 
 		// 非数值状态不能被阈值吞掉。
-		{mihomotui.DelayUntested, mihomotui.ColorMuted},
-		{mihomotui.DelayTesting, mihomotui.ColorWarn},
-		{mihomotui.DelayTimeout, mihomotui.ColorError},
+		{core.DelayUntested, core.ColorMuted},
+		{core.DelayTesting, core.ColorWarn},
+		{core.DelayTimeout, core.ColorError},
 	}
 	for _, c := range cases {
 		if got := DelayColor(c.delay); got != c.want {
@@ -65,9 +65,9 @@ func TestDelayText(t *testing.T) {
 		delay int
 		want  string
 	}{
-		{mihomotui.DelayTimeout, "timeout"},
-		{mihomotui.DelayUntested, "未测试"},
-		{mihomotui.DelayTesting, "测试中"},
+		{core.DelayTimeout, "timeout"},
+		{core.DelayUntested, "未测试"},
+		{core.DelayTesting, "测试中"},
 		{0, "0ms"},
 		{200, "200ms"},
 		{1234, "1234ms"},

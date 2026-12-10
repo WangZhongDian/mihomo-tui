@@ -1,21 +1,23 @@
-package ui
+package view
 
 import (
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
+	"mihomotui/mihomotui/ui/kit"
+	"mihomotui/mihomotui/ui/widget"
 )
 
 // scrollTestState 构造一个含 n 个节点的视图状态，光标停在首个节点。
 func scrollTestState(n int) *proxyViewState {
 	state := &proxyViewState{}
-	nodes := make([]mihomotui.ProxyNode, n)
+	nodes := make([]core.ProxyNode, n)
 	for i := range nodes {
 		nodes[i] = node(nameOfIndex(i), 100+i)
 	}
-	state.applyServerGroups([]mihomotui.ProxyGroup{testGroup("G", nodes[0].Name, nodes...)})
+	state.applyServerGroups([]core.ProxyGroup{testGroup("G", nodes[0].Name, nodes...)})
 	state.groupName = "G"
 	state.cursorName = nodes[0].Name
 	return state
@@ -182,7 +184,7 @@ func TestPageDownMovesByScreenful(t *testing.T) {
 
 // 内容不足以填满可视区时滑动条完全不画（避免"满格滑块"噪音）。
 func TestScrollBarHiddenWhenContentFits(t *testing.T) {
-	sb := newScrollBar(
+	sb := widget.NewScrollBar(
 		func() (total, top, height int) { return 2, 0, 4 },
 		func(int) {},
 	)
@@ -198,7 +200,7 @@ func TestScrollBarHiddenWhenContentFits(t *testing.T) {
 
 	cells, w, _ := screen.GetContents()
 	for y := 0; y < 4; y++ {
-		if _, bg, _ := cells[y*w].Style.Decompose(); bg == colorBorder || bg == colorAccent {
+		if _, bg, _ := cells[y*w].Style.Decompose(); bg == kit.ColorBorder || bg == kit.ColorAccent {
 			t.Fatalf("内容放得下时不应绘制滑动条（第 %d 行背景被改）", y)
 		}
 	}
@@ -207,7 +209,7 @@ func TestScrollBarHiddenWhenContentFits(t *testing.T) {
 // 内容超出时滑动条必须画出滑块，且滑块位置随滚动位置移动。
 func TestScrollBarThumbTracksPosition(t *testing.T) {
 	var top int
-	sb := newScrollBar(
+	sb := widget.NewScrollBar(
 		func() (total, top2, height int) { return 10, top, 4 },
 		func(int) {},
 	)
@@ -225,7 +227,7 @@ func TestScrollBarThumbTracksPosition(t *testing.T) {
 		cells, w, _ := screen.GetContents()
 		var rows []int
 		for y := 0; y < 4; y++ {
-			if _, bg, _ := cells[y*w].Style.Decompose(); bg == colorAccent {
+			if _, bg, _ := cells[y*w].Style.Decompose(); bg == kit.ColorAccent {
 				rows = append(rows, y)
 			}
 		}
@@ -254,7 +256,7 @@ func TestScrollBarThumbTracksPosition(t *testing.T) {
 // 点击滑动条轨道应跳到对应位置。
 func TestScrollBarClickJumps(t *testing.T) {
 	var jumped = -1
-	sb := newScrollBar(
+	sb := widget.NewScrollBar(
 		func() (total, top, height int) { return 10, 0, 4 },
 		func(top int) { jumped = top },
 	)
@@ -279,7 +281,7 @@ func TestScrollBarClickJumps(t *testing.T) {
 // 同时光标必须被拉进可视区，否则按一下 ↓ 视口会突然跳回光标处。
 func TestScrollToKeepsViewportAndSnapsCursor(t *testing.T) {
 	state := scrollTestState(40) // 20 行
-	state.cursorName = "nA"        // 光标在第 0 行
+	state.cursorName = "nA"      // 光标在第 0 行
 	visible := 4
 
 	state.scrollTo(10, visible, 2)
@@ -375,7 +377,7 @@ func TestCardClickKeepsKeyboardUsable(t *testing.T) {
 // 「测」按钮与整卡点击必须各司其职：
 // 点按钮 = 测速，不选中；点信息区/边框 = 选中，不测速。
 func TestCardClickDoesNotStealTestButton(t *testing.T) {
-	applyTheme()
+	kit.ApplyTheme()
 	selected, tested := 0, 0
 	card := createProxyCard(node("节点", 100), proxyCardState{}, 20,
 		func() { selected++ },

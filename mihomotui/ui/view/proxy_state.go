@@ -1,11 +1,11 @@
-package ui
+package view
 
 import (
 	"fmt"
 	"strings"
 
 	"github.com/rivo/tview"
-	"mihomotui/mihomotui"
+	"mihomotui/mihomotui/core"
 )
 
 // proxyViewState 保存代理页的视图状态。
@@ -26,12 +26,12 @@ import (
 // 合并成一个字段会导致"浏览到哪"和"用哪个"无法区分——
 // 用户滚下去看别的节点时，当前节点的高亮就消失了。
 type proxyViewState struct {
-	groups    []mihomotui.ProxyGroup
-	groupName string // 当前策略组名
+	groups     []core.ProxyGroup
+	groupName  string // 当前策略组名
 	cursorName string // 焦点（光标）所在节点名
 	hoverName  string // 鼠标悬停的节点名，仅用于高亮预览
-	scrollTop int    // 可视区域顶部所在的行号（0 起）
-	lastSig   string // 上次渲染签名，用于脏检查
+	scrollTop  int    // 可视区域顶部所在的行号（0 起）
+	lastSig    string // 上次渲染签名，用于脏检查
 
 	// nodeRects 记录上一次渲染时各卡片的屏幕矩形，供鼠标悬停反查节点。
 	// 卡片每次重绘都重建，坐标随之刷新，所以只在渲染路径里写入。
@@ -48,7 +48,7 @@ func (s *proxyViewState) selectedName() string {
 }
 
 // indexOfGroup 按名称查找策略组下标，不存在返回 -1。
-func indexOfGroup(groups []mihomotui.ProxyGroup, name string) int {
+func indexOfGroup(groups []core.ProxyGroup, name string) int {
 	for i := range groups {
 		if groups[i].Name == name {
 			return i
@@ -58,7 +58,7 @@ func indexOfGroup(groups []mihomotui.ProxyGroup, name string) int {
 }
 
 // indexOfNode 按名称查找节点下标，不存在返回 -1。
-func indexOfNode(nodes []mihomotui.ProxyNode, name string) int {
+func indexOfNode(nodes []core.ProxyNode, name string) int {
 	for i := range nodes {
 		if nodes[i].Name == name {
 			return i
@@ -68,7 +68,7 @@ func indexOfNode(nodes []mihomotui.ProxyNode, name string) int {
 }
 
 // currentGroup 返回当前策略组；组列表为空时返回 nil。
-func (s *proxyViewState) currentGroup() *mihomotui.ProxyGroup {
+func (s *proxyViewState) currentGroup() *core.ProxyGroup {
 	if len(s.groups) == 0 {
 		return nil
 	}
@@ -173,18 +173,18 @@ func (s *proxyViewState) ensureVisible(visible, cardsPerRow int) {
 // 以 existing 的顺序为准：incoming 只用于更新同名节点的延迟与类型；
 // incoming 中新增的节点按服务端顺序追加到末尾；不再存在的节点被移除。
 // 这样后台/手动刷新都不会让卡片位置漂移。
-func mergeProxyNodes(existing, incoming []mihomotui.ProxyNode) []mihomotui.ProxyNode {
+func mergeProxyNodes(existing, incoming []core.ProxyNode) []core.ProxyNode {
 	if len(incoming) == 0 {
 		return nil
 	}
 	if len(existing) == 0 {
-		return append([]mihomotui.ProxyNode(nil), incoming...)
+		return append([]core.ProxyNode(nil), incoming...)
 	}
-	byName := make(map[string]mihomotui.ProxyNode, len(incoming))
+	byName := make(map[string]core.ProxyNode, len(incoming))
 	for _, node := range incoming {
 		byName[node.Name] = node
 	}
-	out := make([]mihomotui.ProxyNode, 0, len(incoming))
+	out := make([]core.ProxyNode, 0, len(incoming))
 	seen := make(map[string]bool, len(incoming))
 	for _, old := range existing {
 		fresh, ok := byName[old.Name]
@@ -193,7 +193,7 @@ func mergeProxyNodes(existing, incoming []mihomotui.ProxyNode) []mihomotui.Proxy
 		}
 		seen[old.Name] = true
 		// 「测试中」是本地临时状态，不能被远端旧数据覆盖掉。
-		if old.Delay == mihomotui.DelayTesting {
+		if old.Delay == core.DelayTesting {
 			fresh.Delay = old.Delay
 		}
 		out = append(out, fresh)
@@ -210,8 +210,8 @@ func mergeProxyNodes(existing, incoming []mihomotui.ProxyNode) []mihomotui.Proxy
 
 // applyServerGroups 把服务端返回的组列表合并进视图状态。
 // 页码、当前组和光标都保持不变（组被删除时除外）。
-func (s *proxyViewState) applyServerGroups(incoming []mihomotui.ProxyGroup) {
-	merged := make([]mihomotui.ProxyGroup, 0, len(incoming))
+func (s *proxyViewState) applyServerGroups(incoming []core.ProxyGroup) {
+	merged := make([]core.ProxyGroup, 0, len(incoming))
 	for _, in := range incoming {
 		out := in
 		if i := indexOfGroup(s.groups, in.Name); i >= 0 {
@@ -246,7 +246,7 @@ func (s *proxyViewState) markGroupTesting(groupName string) {
 	}
 	for j := range s.groups[i].Nodes {
 		if s.groups[i].Nodes[j].Type != "Direct" {
-			s.groups[i].Nodes[j].Delay = mihomotui.DelayTesting
+			s.groups[i].Nodes[j].Delay = core.DelayTesting
 		}
 	}
 }
@@ -259,7 +259,7 @@ func (s *proxyViewState) resolveTesting(groupName string, fallback int) {
 		return
 	}
 	for j := range s.groups[i].Nodes {
-		if s.groups[i].Nodes[j].Delay == mihomotui.DelayTesting {
+		if s.groups[i].Nodes[j].Delay == core.DelayTesting {
 			s.groups[i].Nodes[j].Delay = fallback
 		}
 	}
@@ -279,7 +279,7 @@ func (s *proxyViewState) applyDelays(groupName string, delays map[string]int) in
 			continue
 		}
 		if d == 0 {
-			s.groups[i].Nodes[j].Delay = mihomotui.DelayTimeout
+			s.groups[i].Nodes[j].Delay = core.DelayTimeout
 		} else {
 			s.groups[i].Nodes[j].Delay = d
 		}
