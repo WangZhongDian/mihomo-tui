@@ -75,7 +75,7 @@ func ShowOverlay(app *tview.Application, pages *tview.Pages, name, title string,
 // ShowModal 在指定 Pages 上显示一个模态弹窗
 func ShowModal(app *tview.Application, pages *tview.Pages, title, message string, buttons []string, doneFunc func(buttonIndex int, buttonLabel string)) {
 	lastFocus := app.GetFocus()
-	modal := tview.NewModal().
+	modal := NewModal().
 		SetText(fmt.Sprintf("%s\n\n%s", title, message)).
 		AddButtons(buttons).
 		SetDoneFunc(func(buttonIndex int, buttonLabel string) {
@@ -108,12 +108,10 @@ func ShowAlertModal(app *tview.Application, pages *tview.Pages, title, message s
 
 // NewPaginationBar 创建分页控制栏（上一页 / 页码 / 下一页）
 func NewPaginationBar(app *tview.Application, onPrev, onNext func()) (bar *tview.Flex, pageInfo *tview.TextView) {
-	prevBtn := tview.NewButton(" < ")
-	prevBtn.SetBorder(false)
+	prevBtn := NewButton("<")
 	prevBtn.SetSelectedFunc(onPrev)
 
-	nextBtn := tview.NewButton(" > ")
-	nextBtn.SetBorder(false)
+	nextBtn := NewButton(">")
 	nextBtn.SetSelectedFunc(onNext)
 
 	pageInfo = tview.NewTextView().
@@ -121,9 +119,9 @@ func NewPaginationBar(app *tview.Application, onPrev, onNext func()) (bar *tview
 		SetDynamicColors(true)
 
 	bar = tview.NewFlex().
-		AddItem(prevBtn, 5, 0, false).
+		AddItem(prevBtn, prevBtn.MinWidth(), 0, false).
 		AddItem(pageInfo, 12, 0, false).
-		AddItem(nextBtn, 5, 0, false)
+		AddItem(nextBtn, nextBtn.MinWidth(), 0, false)
 	return bar, pageInfo
 }
 

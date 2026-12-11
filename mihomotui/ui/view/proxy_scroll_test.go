@@ -392,7 +392,7 @@ func TestCardClickDoesNotStealTestButton(t *testing.T) {
 	card.SetRect(0, 0, 40, 4)
 	card.Draw(screen)
 
-	btn := card.(*tview.Flex).GetItem(1).(*tview.Button)
+	btn := card.(*tview.Flex).GetItem(1).(*widget.Button)
 	bx, by, bw, bh := btn.GetRect()
 	click := func(x, y int) {
 		card.MouseHandler()(tview.MouseLeftClick,

@@ -8,6 +8,7 @@ import (
 	"github.com/rivo/tview"
 	"mihomotui/mihomotui/core"
 	"mihomotui/mihomotui/ui/kit"
+	"mihomotui/mihomotui/ui/widget"
 )
 
 func formatSize(kb float64) string {
@@ -43,8 +44,7 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 		SetText("")
 
 	// 关闭全部按钮
-	closeAllBtn := tview.NewButton(" " + kit.T("connections.close_all") + " ")
-	closeAllBtn.SetBorder(false)
+	closeAllBtn := widget.NewButton(kit.T("connections.close_all"))
 	closeAllBtn.SetSelectedFunc(func() {
 		go func() {
 			api, err := core.GetMihomoAPI()
@@ -58,13 +58,21 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 	// 第一行工具栏：统计 + 关闭全部
 	topBar := tview.NewFlex().
 		AddItem(statsText, 0, 1, false).
-		AddItem(closeAllBtn, 12, 0, true)
+		AddItem(closeAllBtn, closeAllBtn.MinWidth(), 0, true)
 
 	// Tab 切换：活跃 / 已关闭
-	activeBtn := tview.NewButton(" " + kit.T("connections.active") + " ")
-	activeBtn.SetBorder(false)
-	closedBtn := tview.NewButton(" " + kit.T("connections.closed") + " ")
-	closedBtn.SetBorder(false)
+	// refreshTable 在下方定义，这里先声明以便回调引用。
+	var refreshTable func()
+	tabBar := widget.NewTabBar()
+	tabBar.Add(kit.T("connections.active"), func() {
+		activeTab = true
+		refreshTable()
+	})
+	tabBar.Add(kit.T("connections.closed"), func() {
+		activeTab = false
+		refreshTable()
+	})
+	tabBar.SetActive(0)
 
 	// 过滤输入框
 	inputField := tview.NewInputField().
@@ -74,9 +82,7 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 
 	// 第二行工具栏
 	midBar := tview.NewFlex().
-		AddItem(activeBtn, 8, 0, true).
-		AddItem(nil, 2, 0, false).
-		AddItem(closedBtn, 10, 0, true).
+		AddItem(tabBar, 20, 0, true).
 		AddItem(nil, 2, 0, false).
 		AddItem(inputField, 0, 1, true)
 
@@ -104,7 +110,6 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 	}
 
 	// 刷新表格
-	refreshTable := func() {}
 	refreshTable = func() {
 		table.Clear()
 
@@ -149,16 +154,6 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 
 		updateStats()
 	}
-
-	// Tab 切换
-	activeBtn.SetSelectedFunc(func() {
-		activeTab = true
-		refreshTable()
-	})
-	closedBtn.SetSelectedFunc(func() {
-		activeTab = false
-		refreshTable()
-	})
 
 	// 过滤
 	inputField.SetChangedFunc(func(text string) {

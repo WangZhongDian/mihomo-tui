@@ -54,18 +54,16 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 		SetLabel(" " + kit.T("proxy.group")).
 		SetFieldBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 
-	testBtn := tview.NewButton(" " + kit.T("proxy.test_delay") + " ")
-	testBtn.SetBorder(false)
+	testBtn := widget.NewButton(kit.T("proxy.test_delay"))
 
-	refreshBtn := tview.NewButton(" " + kit.T("common.refresh") + " ")
-	refreshBtn.SetBorder(false)
+	refreshBtn := widget.NewButton(kit.T("common.refresh"))
 
 	toolbar := tview.NewFlex().
 		AddItem(groupDropdown, 0, 1, false).
 		AddItem(nil, 2, 0, false).
-		AddItem(testBtn, 14, 0, false).
+		AddItem(testBtn, testBtn.MinWidth(), 0, false).
 		AddItem(nil, 2, 0, false).
-		AddItem(refreshBtn, 10, 0, false)
+		AddItem(refreshBtn, refreshBtn.MinWidth(), 0, false)
 
 	// 节点卡片区域
 	nodesFlex := tview.NewFlex().SetDirection(tview.FlexRow)
@@ -324,7 +322,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 		// 正在测试时点击 = 中断：把「测试中」收尾为超时。
 		if isTesting.Load() {
 			isTesting.Store(false)
-			testBtn.SetLabel(" " + kit.T("proxy.test_delay") + " ")
+			testBtn.SetLabel(kit.T("proxy.test_delay"))
 			state.resolveTesting(groupName, core.DelayTimeout)
 			render(false)
 			return
@@ -333,7 +331,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 			return // 有单节点测试在进行，避免状态互相干扰
 		}
 		isTesting.Store(true)
-		testBtn.SetLabel(" " + kit.T("proxy.stop_test") + " ")
+		testBtn.SetLabel(kit.T("proxy.stop_test"))
 		state.markGroupTesting(groupName)
 		render(false)
 
@@ -342,7 +340,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 				app.QueueUpdateDraw(func() {
 					// 用户可能已经中断并重新开始测试，此时不要把按钮改回默认。
 					if !isTesting.Load() {
-						testBtn.SetLabel(" " + kit.T("proxy.test_delay") + " ")
+						testBtn.SetLabel(kit.T("proxy.test_delay"))
 					}
 				})
 			}()
@@ -837,14 +835,13 @@ func createProxyCard(node core.ProxyNode, st proxyCardState, nameWidth int, onCl
 		SetScrollable(false)
 
 	// 单独测试按钮
-	testBtn := tview.NewButton(kit.T("proxy.test"))
-	testBtn.SetBorder(false)
+	testBtn := widget.NewButton(kit.T("proxy.test"))
 	testBtn.SetSelectedFunc(onTest)
 
 	// 卡片布局：信息 + 测试按钮
 	card := tview.NewFlex().
 		AddItem(info, 0, 1, false).
-		AddItem(testBtn, 4, 0, true)
+		AddItem(testBtn, testBtn.MinWidth(), 0, true)
 	card.SetBorder(true)
 	card.SetTitleAlign(tview.AlignLeft)
 

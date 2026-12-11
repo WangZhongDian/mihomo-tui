@@ -46,6 +46,7 @@ func renderPrimitive(t *testing.T, p interface {
 // 回归：带国旗 emoji 的超长节点名不能把类型/延迟行挤出卡片，
 // 首行也不能再输出区域指示符（不同终端上会渲染成 4 格导致起始字符重叠）。
 func TestProxyCardLongFlagNameKeepsDelayLine(t *testing.T) {
+	useTestLanguage(t, "zh-CN")
 	node := core.ProxyNode{
 		Name:  "🇯🇵AWS日本06 | 电信移动联通推荐",
 		Type:  "Shadowsocks",

@@ -8,6 +8,7 @@ import (
 	"github.com/rivo/tview"
 	"mihomotui/mihomotui/core"
 	"mihomotui/mihomotui/ui/kit"
+	"mihomotui/mihomotui/ui/widget"
 )
 
 // NewResourcePage is the dedicated management page for downloadable runtime
@@ -24,16 +25,23 @@ func NewResourcePage(app *tview.Application) tview.Primitive {
 	// Without this explicit delegation, the external-resource URL field looks
 	// editable but key presses stay on the hidden tab/page container.
 	pages.Focus(func(p tview.Primitive) { app.SetFocus(p) })
-	show := func(name string) {
+	tabBar := widget.NewTabBar()
+	var switchPage func(name string)
+	tabBar.Add(kit.T("resources.kernel.tab"), func() { switchPage("kernel") })
+	tabBar.Add(kit.T("resources.external.tab"), func() { switchPage("external") })
+	switchPage = func(name string) {
 		pages.SwitchToPage(name)
 		if target := pageByName[name]; target != nil {
 			app.SetFocus(target)
 		}
+		if name == "kernel" {
+			tabBar.SetActive(0)
+		} else {
+			tabBar.SetActive(1)
+		}
 	}
-	kernelBtn := tview.NewButton(" " + kit.T("resources.kernel.tab") + " ").SetSelectedFunc(func() { show("kernel") })
-	externalBtn := tview.NewButton(" " + kit.T("resources.external.tab") + " ").SetSelectedFunc(func() { show("external") })
-	tabs := tview.NewFlex().AddItem(kernelBtn, 0, 1, true).AddItem(externalBtn, 0, 1, false)
-	return tview.NewFlex().SetDirection(tview.FlexRow).AddItem(tabs, 1, 0, true).AddItem(pages, 0, 1, true)
+	tabBar.SetActive(0)
+	return tview.NewFlex().SetDirection(tview.FlexRow).AddItem(tabBar, 1, 0, true).AddItem(pages, 0, 1, true)
 }
 
 func newKernelResourceView(app *tview.Application) tview.Primitive {
@@ -42,9 +50,9 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 	table.SetBorder(true).SetTitle(" " + kit.T("resources.kernel.versions_title") + " ")
 	meta := tview.NewTextView().SetDynamicColors(true)
 	status := tview.NewTextView().SetDynamicColors(true)
-	refresh := tview.NewButton(" " + kit.T("resources.kernel.refresh_versions") + " ")
-	latest := tview.NewButton(" " + kit.T("resources.kernel.update_latest") + " ")
-	manualImport := tview.NewButton(" " + kit.T("resources.kernel.scan_manual") + " ")
+	refresh := widget.NewButton(kit.T("resources.kernel.refresh_versions"))
+	latest := widget.NewButton(kit.T("resources.kernel.update_latest"))
+	manualImport := widget.NewButton(kit.T("resources.kernel.scan_manual"))
 	var versions []core.MihomoVersionInfo
 	var canManage bool
 	var manualPath string
@@ -75,7 +83,7 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 			text += kit.Tf("resources.kernel.manual_download_url", map[string]any{"URL": core.RedactURL(downloadURL)}) + "\n"
 		}
 		text += kit.Tf("resources.kernel.manual_help", map[string]any{"Path": path})
-		modal := tview.NewModal().SetText(text).AddButtons([]string{kit.T("resources.scan_local"), kit.T("common.close")})
+		modal := widget.NewModal().SetText(text).AddButtons([]string{kit.T("resources.scan_local"), kit.T("common.close")})
 		modal.SetDoneFunc(func(index int, _ string) {
 			modalHost.RemovePage("kernel-manual-help")
 			app.SetFocus(table)
@@ -278,7 +286,7 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 			if !v.Downloaded || v.Active {
 				return
 			}
-			confirm := tview.NewModal().SetText(kit.Tf("resources.kernel.delete_confirm", map[string]any{"Version": v.Version})).AddButtons([]string{kit.T("common.delete"), kit.T("common.cancel")})
+			confirm := widget.NewModal().SetText(kit.Tf("resources.kernel.delete_confirm", map[string]any{"Version": v.Version})).AddButtons([]string{kit.T("common.delete"), kit.T("common.cancel")})
 			confirm.SetDoneFunc(func(i int, _ string) {
 				modalHost.RemovePage("kernel-delete-confirm")
 				app.SetFocus(table)
@@ -358,14 +366,14 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 	content := tview.NewFlex().SetDirection(tview.FlexRow)
 	content.SetBorder(true).SetTitle(" " + kit.T("resources.external.tab") + " ")
 	status := tview.NewTextView().SetDynamicColors(true)
-	refresh := tview.NewButton(" " + kit.T("resources.external.refresh_status") + " ")
+	refresh := widget.NewButton(kit.T("resources.external.refresh_status"))
 	inputs := map[string]*tview.InputField{}
 	stateViews := map[string]*tview.TextView{}
 	pathViews := map[string]*tview.TextView{}
-	saveButtons := map[string]*tview.Button{}
-	updateButtons := map[string]*tview.Button{}
-	scanButtons := map[string]*tview.Button{}
-	resetButtons := map[string]*tview.Button{}
+	saveButtons := map[string]*widget.Button{}
+	updateButtons := map[string]*widget.Button{}
+	scanButtons := map[string]*widget.Button{}
+	resetButtons := map[string]*widget.Button{}
 	resources := map[string]core.ExternalResourceInfo{}
 	// dirtyURLs preserves a user edit across background status refreshes.  It
 	// must not rely on HasFocus(): the first URL field intentionally receives
@@ -390,10 +398,10 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 				dirtyURLs[key] = true
 			}
 		})
-		saveButtons[key] = tview.NewButton(" " + kit.T("resources.external.save_url") + " ")
-		updateButtons[key] = tview.NewButton(" " + kit.T("resources.external.force_update") + " ")
-		scanButtons[key] = tview.NewButton(" " + kit.T("resources.scan_local") + " ")
-		resetButtons[key] = tview.NewButton(" " + kit.T("resources.external.restore_url") + " ")
+		saveButtons[key] = widget.NewButton(kit.T("resources.external.save_url"))
+		updateButtons[key] = widget.NewButton(kit.T("resources.external.force_update"))
+		scanButtons[key] = widget.NewButton(kit.T("resources.scan_local"))
+		resetButtons[key] = widget.NewButton(kit.T("resources.external.restore_url"))
 
 		header := tview.NewTextView().SetDynamicColors(true).SetText("[::b]" + name + "[-]  ")
 		header.SetBorderPadding(0, 0, 1, 0)
@@ -432,7 +440,7 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 		text += kit.Tf("resources.external.download_address", map[string]any{"URL": core.RedactURL(info.URL)}) + "\n"
 		text += kit.Tf("resources.external.manual_download", map[string]any{"Name": info.Name, "Path": info.Path}) + "\n\n"
 		text += kit.Tf("resources.external.manual_requirements", map[string]any{"Filename": filepath.Base(info.Path)})
-		modal := tview.NewModal().SetText(text).AddButtons([]string{kit.T("resources.scan_local"), kit.T("common.close")})
+		modal := widget.NewModal().SetText(text).AddButtons([]string{kit.T("resources.scan_local"), kit.T("common.close")})
 		modal.SetDoneFunc(func(index int, _ string) {
 			modalHost.RemovePage("external-manual-help")
 			app.SetFocus(inputs[key])
@@ -579,7 +587,7 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 				defaultURL = core.DefaultGeoSiteDownloadURL
 				resourceName = "GeoSite"
 			}
-			confirm := tview.NewModal().
+			confirm := widget.NewModal().
 				SetText(kit.Tf("resources.external.restore_confirm", map[string]any{"Name": resourceName})).
 				AddButtons([]string{kit.T("resources.external.restore_default"), kit.T("common.cancel")})
 			confirm.SetDoneFunc(func(index int, _ string) {

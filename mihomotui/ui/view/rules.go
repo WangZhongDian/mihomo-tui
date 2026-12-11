@@ -36,40 +36,25 @@ func NewRulesPage(app *tview.Application) tview.Primitive {
 	pages.AddPage("custom_rules", customRulesPage, true, false)
 	pages.AddPage("builtin_rules", builtInRulesPage, true, false)
 
-	// ===== Tab 栏（三个 Button 水平排列）=====
-	tab1Btn := tview.NewButton(" " + kit.T("rules.tab.list") + " ")
-	tab1Btn.SetBorder(false)
-	tab2Btn := tview.NewButton(" " + kit.T("rules.tab.providers") + " ")
-	tab2Btn.SetBorder(false)
-	tab3Btn := tview.NewButton(" " + kit.T("rules.tab.custom") + " ")
-	tab3Btn.SetBorder(false)
-	tab4Btn := tview.NewButton(" " + kit.T("rules.tab.builtin") + " ")
-	tab4Btn.SetBorder(false)
+	// ===== Tab 栏 =====
+	//
+	// 用 TabBar 而不是"给选中的按钮文字套方括号"：那种写法依赖 tview 会把
+	// `[Label]` 当成颜色标签，英文标签（如 `[List]`）会被整段吞掉，中文标签
+	// 则只是看起来像加了框。TabBar 把"选中"和"焦点"分开用配色表达。
+	tabBar := widget.NewTabBar()
+	var switchToTab func(tab int)
+	tabBar.Add(kit.T("rules.tab.list"), func() { switchToTab(0) })
+	tabBar.Add(kit.T("rules.tab.providers"), func() { switchToTab(1) })
+	tabBar.Add(kit.T("rules.tab.custom"), func() { switchToTab(2) })
+	tabBar.Add(kit.T("rules.tab.builtin"), func() { switchToTab(3) })
+	tabBar.SetActive(activeTab)
 
-	updateTabHighlight := func() {
-		tab1Btn.SetLabel(" " + kit.T("rules.tab.list") + " ")
-		tab2Btn.SetLabel(" " + kit.T("rules.tab.providers") + " ")
-		tab3Btn.SetLabel(" " + kit.T("rules.tab.custom") + " ")
-		tab4Btn.SetLabel(" " + kit.T("rules.tab.builtin") + " ")
-		switch activeTab {
-		case 0:
-			tab1Btn.SetLabel("[" + kit.T("rules.tab.list") + "]")
-		case 1:
-			tab2Btn.SetLabel("[" + kit.T("rules.tab.providers") + "]")
-		case 2:
-			tab3Btn.SetLabel("[" + kit.T("rules.tab.custom") + "]")
-		case 3:
-			tab4Btn.SetLabel("[" + kit.T("rules.tab.builtin") + "]")
-		}
-	}
-	updateTabHighlight()
-
-	switchToTab := func(tab int) {
+	switchToTab = func(tab int) {
 		if tab == activeTab {
 			return
 		}
 		activeTab = tab
-		updateTabHighlight()
+		tabBar.SetActive(tab)
 		switch activeTab {
 		case 0:
 			pages.SwitchToPage("rules_list")
@@ -85,17 +70,6 @@ func NewRulesPage(app *tview.Application) tview.Primitive {
 			app.SetFocus(builtInRulesPage)
 		}
 	}
-
-	tab1Btn.SetSelectedFunc(func() { switchToTab(0) })
-	tab2Btn.SetSelectedFunc(func() { switchToTab(1) })
-	tab3Btn.SetSelectedFunc(func() { switchToTab(2) })
-	tab4Btn.SetSelectedFunc(func() { switchToTab(3) })
-
-	tabBar := tview.NewFlex().
-		AddItem(tab1Btn, 0, 1, true).
-		AddItem(tab2Btn, 0, 1, true).
-		AddItem(tab3Btn, 0, 1, true).
-		AddItem(tab4Btn, 0, 1, true)
 
 	// 主布局
 	mainLayout := tview.NewFlex().SetDirection(tview.FlexRow).
@@ -131,18 +105,16 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 		SetSelectable(true, false).
 		SetSeparator(' ')
 
-	prevBtn := tview.NewButton(" < ")
-	prevBtn.SetBorder(false)
-	nextBtn := tview.NewButton(" > ")
-	nextBtn.SetBorder(false)
+	prevBtn := widget.NewButton("<")
+	nextBtn := widget.NewButton(">")
 	pageInfo := tview.NewTextView().
 		SetTextAlign(tview.AlignCenter).
 		SetDynamicColors(true)
 
 	bottomBar := tview.NewFlex().
-		AddItem(prevBtn, 5, 0, true).
+		AddItem(prevBtn, prevBtn.MinWidth(), 0, true).
 		AddItem(pageInfo, 12, 0, false).
-		AddItem(nextBtn, 5, 0, true)
+		AddItem(nextBtn, nextBtn.MinWidth(), 0, true)
 
 	totalPages := func() int {
 		n := len(filteredRules)
@@ -278,7 +250,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 	cfg := core.GlobalConfig()
 
 	showModal := func(title, message string) {
-		modal := tview.NewModal().
+		modal := widget.NewModal().
 			SetText(fmt.Sprintf("%s\n\n%s", title, message)).
 			AddButtons([]string{kit.T("common.confirm")}).
 			SetDoneFunc(func(buttonIndex int, buttonLabel string) {
@@ -317,21 +289,18 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		SetCurrentOption(0)
 	proxyGroupDropdown.SetBorder(true).SetTitle(" " + kit.T("rules.column.policy") + " ")
 
-	importBtn := tview.NewButton(" " + kit.T("rules.provider.import") + " ")
-	importBtn.SetBorder(false)
+	importBtn := widget.NewButton(kit.T("rules.provider.import"))
 
 	toolbar := tview.NewFlex().
 		AddItem(urlInput, 0, 3, false).
 		AddItem(behaviorDropdown, 14, 0, false).
 		AddItem(proxyGroupDropdown, 14, 0, false).
-		AddItem(importBtn, 10, 0, false)
+		AddItem(importBtn, importBtn.MinWidth(), 0, false)
 
 	listFlex := tview.NewFlex().SetDirection(tview.FlexRow)
 
-	prevBtn := tview.NewButton(" < ")
-	prevBtn.SetBorder(false)
-	nextBtn := tview.NewButton(" > ")
-	nextBtn.SetBorder(false)
+	prevBtn := widget.NewButton("<")
+	nextBtn := widget.NewButton(">")
 	pageInfo := tview.NewTextView().
 		SetTextAlign(tview.AlignCenter).
 		SetDynamicColors(true)
@@ -341,9 +310,9 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		SetText("")
 
 	bottomBar := tview.NewFlex().
-		AddItem(prevBtn, 5, 0, false).
+		AddItem(prevBtn, prevBtn.MinWidth(), 0, false).
 		AddItem(pageInfo, 12, 0, false).
-		AddItem(nextBtn, 5, 0, false).
+		AddItem(nextBtn, nextBtn.MinWidth(), 0, false).
 		AddItem(statusBar, 0, 1, false)
 
 	totalPages := func() int {
@@ -455,18 +424,15 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				"URL": core.RedactURL(rp.URL), "UpdatedAt": rp.UpdatedAt, "Policy": pg, "Status": statusText,
 			})
 			info := tview.NewTextView().SetText(infoText).SetDynamicColors(true)
-			refreshBtn := tview.NewButton(" ↻ ")
-			refreshBtn.SetBorder(false)
+			refreshBtn := widget.NewButton("↻")
 			refreshBtn.SetSelectedFunc(func() {
 				refreshRp(idx)
 			})
-			deleteBtn := tview.NewButton(" ✕ ")
-			deleteBtn.SetBorder(false)
+			deleteBtn := widget.NewButton("✕")
 			deleteBtn.SetSelectedFunc(func() {
 				deleteRp(idx)
 			})
-			policyBtn := tview.NewButton(" " + kit.T("rules.column.policy") + " ")
-			policyBtn.SetBorder(false)
+			policyBtn := widget.NewButton(kit.T("rules.column.policy"))
 			policyBtn.SetSelectedFunc(func() {
 				si := cfg.FindRuleProviderByName(rp.Name)
 				if si < 0 {
@@ -476,7 +442,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				if currentPg == "" {
 					currentPg = "Auto"
 				}
-				modal := tview.NewModal().
+				modal := widget.NewModal().
 					SetText(kit.Tf("rules.provider.select_policy", map[string]any{"Name": rp.Name, "Current": currentPg})).
 					AddButtons([]string{"Auto", "DIRECT", "REJECT", kit.T("common.cancel")}).
 					SetDoneFunc(func(buttonIndex int, buttonLabel string) {
@@ -507,6 +473,8 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 					})
 				pages.AddPage("policy_modal", modal, true, true)
 			})
+			// 按钮纵向堆叠：固定 1 行高度 + 1 行间隔，宽度由外层 8 列决定，
+			// 胶囊在其中按文字长度居中。
 			btnFlex := tview.NewFlex().SetDirection(tview.FlexRow).
 				AddItem(refreshBtn, 1, 0, true).
 				AddItem(nil, 1, 0, false).
@@ -746,7 +714,7 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 	policy.SetBorder(true).SetTitle(kit.T("rules.column.policy"))
 	position := tview.NewDropDown().SetOptions([]string{kit.T("rules.custom.position.before"), kit.T("rules.custom.position.after")}, nil).SetCurrentOption(0)
 	position.SetBorder(true).SetTitle(kit.T("rules.custom.position"))
-	add := tview.NewButton(kit.T("rules.custom.add"))
+	add := widget.NewButton(kit.T("rules.custom.add"))
 	list := tview.NewFlex().SetDirection(tview.FlexRow)
 	refresh := func() {}
 	commit := func(change func(*core.Config)) {
@@ -769,9 +737,9 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 			for i, text := range rules {
 				idx, rule := i, text
 				info := tview.NewTextView().SetText(fmt.Sprintf(" %d. %s", i+1, text))
-				up := tview.NewButton("↑")
-				down := tview.NewButton("↓")
-				del := tview.NewButton("✕")
+				up := widget.NewButton("↑")
+				down := widget.NewButton("↓")
+				del := widget.NewButton("✕")
 				move := func(delta int) {
 					commit(func(c *core.Config) {
 						target := &c.PreCustomRules
@@ -846,9 +814,9 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 	perPage := 1
 	lastHeight := 0
 	list := tview.NewFlex().SetDirection(tview.FlexRow)
-	restoreAll := tview.NewButton(kit.T("rules.builtin.restore_all"))
-	prev := tview.NewButton(kit.T("rules.builtin.previous"))
-	next := tview.NewButton(kit.T("rules.builtin.next"))
+	restoreAll := widget.NewButton(kit.T("rules.builtin.restore_all"))
+	prev := widget.NewButton(kit.T("rules.builtin.previous"))
+	next := widget.NewButton(kit.T("rules.builtin.next"))
 	pageInfo := tview.NewTextView().SetTextAlign(tview.AlignCenter)
 	currentPage := 0
 	refresh := func() {}
@@ -894,8 +862,8 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				kit.SanitizeDisplayText(string(e.Kind)),
 				kit.SanitizeDisplayText(summary),
 			))
-			toggle, edit, reset := tview.NewButton(kit.T("rules.builtin.toggle")), tview.NewButton(kit.T("rules.builtin.edit")), tview.NewButton(kit.T("rules.builtin.restore"))
-			up, down := tview.NewButton("↑"), tview.NewButton("↓")
+			toggle, edit, reset := widget.NewButton(kit.T("rules.builtin.toggle")), widget.NewButton(kit.T("rules.builtin.edit")), widget.NewButton(kit.T("rules.builtin.restore"))
+			up, down := widget.NewButton("↑"), widget.NewButton("↓")
 			if e.Kind == core.BuiltInRuleMatch {
 				toggle.SetDisabled(true)
 				up.SetDisabled(true)
@@ -935,8 +903,15 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 					commit(func(c *core.Config) { c.BuiltInRules[idx] = updated })
 				})
 			})
-			buttons := tview.NewFlex().AddItem(toggle, 10, 0, false).AddItem(edit, 6, 0, false).AddItem(up, 3, 0, false).AddItem(down, 3, 0, false).AddItem(reset, 6, 0, false)
-			card := tview.NewFlex().AddItem(text, 0, 1, false).AddItem(buttons, 30, 0, false)
+			// 按钮按自身最小宽度排列，加上 1 格间隔；外层按总和留列。
+			buttons := tview.NewFlex().
+				AddItem(toggle, toggle.MinWidth(), 0, false).
+				AddItem(edit, edit.MinWidth(), 0, false).
+				AddItem(up, up.MinWidth(), 0, false).
+				AddItem(down, down.MinWidth(), 0, false).
+				AddItem(reset, reset.MinWidth(), 0, false)
+			buttonsWidth := toggle.MinWidth() + edit.MinWidth() + up.MinWidth() + down.MinWidth() + reset.MinWidth()
+			card := tview.NewFlex().AddItem(text, 0, 1, false).AddItem(buttons, buttonsWidth, 0, false)
 			card.SetBorder(true)
 			list.AddItem(card, 4, 0, false)
 		}
@@ -983,7 +958,7 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 
 func showBuiltInRuleEditor(app *tview.Application, pages *tview.Pages, entry core.BuiltInRule, done func(core.BuiltInRule)) {
 	widget.ShowOverlay(app, pages, "builtin_editor", kit.T("rules.builtin.editor_title"), func(close func()) (tview.Primitive, tview.Primitive) {
-		form := tview.NewForm()
+		form := widget.NewForm()
 		content := tview.NewInputField().SetLabel(kit.T("rules.builtin.rule") + " ").SetText(entry.Rule)
 		url := tview.NewInputField().SetLabel("URL ").SetText(entry.URL)
 		behavior := tview.NewInputField().SetLabel(kit.T("rules.builtin.behavior") + " ").SetText(entry.Behavior)

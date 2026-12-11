@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 	"github.com/rivo/uniseg"
 	"mihomotui/mihomotui/core"
@@ -561,10 +560,8 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 	resText := tview.NewTextView().
 		SetDynamicColors(true)
 
-	actionBtn := tview.NewButton(" " + kit.T("dashboard.kernel.start") + " ")
-	actionBtn.SetBorder(false)
-	resBtn := tview.NewButton(" " + kit.T("dashboard.resources.download") + " ")
-	resBtn.SetBorder(false)
+	actionBtn := widget.NewButton(kit.T("dashboard.kernel.start"))
+	resBtn := widget.NewButton(kit.T("dashboard.resources.download"))
 
 	isRunning := false
 	pid := 0
@@ -587,9 +584,9 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 		}
 		resText.SetText(sb.String())
 		if allExist {
-			resBtn.SetLabel(" " + kit.T("dashboard.resources.update") + " ")
+			resBtn.SetLabel(kit.T("dashboard.resources.update"))
 		} else {
-			resBtn.SetLabel(" " + kit.T("dashboard.resources.download") + " ")
+			resBtn.SetLabel(kit.T("dashboard.resources.download"))
 		}
 	}
 
@@ -611,12 +608,12 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 			statusText.SetText(kit.Tf("dashboard.kernel.running", map[string]any{
 				"Color": core.ColorOK, "Mode": modeText(), "PID": pid, "Binary": binaryStatus,
 			}))
-			actionBtn.SetLabel(" " + kit.T("dashboard.kernel.stop") + " ")
+			actionBtn.SetLabel(kit.T("dashboard.kernel.stop"))
 		} else {
 			statusText.SetText(kit.Tf("dashboard.kernel.stopped", map[string]any{
 				"Color": core.ColorMuted, "Mode": modeText(), "Binary": binaryStatus,
 			}))
-			actionBtn.SetLabel(" " + kit.T("dashboard.kernel.start") + " ")
+			actionBtn.SetLabel(kit.T("dashboard.kernel.start"))
 		}
 		updateResText()
 	}
@@ -709,7 +706,7 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 	resBtn.SetSelectedFunc(func() {
 		go func() {
 			app.QueueUpdateDraw(func() {
-				resBtn.SetLabel(" " + kit.T("dashboard.resources.downloading") + " ")
+				resBtn.SetLabel(kit.T("dashboard.resources.downloading"))
 			})
 			client, err := core.GetIPCClient()
 			if err == nil {
@@ -773,39 +770,43 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 
 	content := tview.NewTextView().SetDynamicColors(true)
 
-	tabProxy := tview.NewButton(" ■ " + kit.T("dashboard.network.system_proxy") + " ")
-	tabProxy.SetBorder(false)
-	tabTun := tview.NewButton(" □ " + kit.T("dashboard.network.tun") + " ")
-	tabTun.SetBorder(false)
+	tabBar := widget.NewTabBar()
+	var update func()
+	tabBar.Add(kit.T("dashboard.network.system_proxy"), func() {
+		activeTab = 0
+		tabBar.SetActive(0)
+		update()
+	})
+	tabBar.Add(kit.T("dashboard.network.tun"), func() {
+		activeTab = 1
+		tabBar.SetActive(1)
+		update()
+	})
+	tabBar.SetActive(0)
 
 	statusIndicator := tview.NewTextView().SetDynamicColors(true)
-	toggleBtn := tview.NewButton(" " + kit.T("dashboard.network.disable") + " ")
-	toggleBtn.SetBorder(false)
+	toggleBtn := widget.NewButton(kit.T("dashboard.network.disable"))
 
-	update := func() {
+	update = func() {
 		cfg := core.GlobalConfig()
 		// 系统代理开关是本用户偏好，读取本地客户端偏好而非 daemon 配置
 		proxyEnabled := core.GetSystemProxyPreference()
 		tunEnabled := cfg.System.TUN
 		if activeTab == 0 {
-			tabProxy.SetLabel(" ■ " + kit.T("dashboard.network.system_proxy") + " ")
-			tabTun.SetLabel(" □ " + kit.T("dashboard.network.tun") + " ")
 			if proxyEnabled {
 				content.SetText(kit.T("dashboard.network.proxy_enabled"))
 				statusIndicator.SetText(" [" + core.ColorOK + "::b]●[-:-:-] " + kit.T("dashboard.status.running") + " ")
-				toggleBtn.SetLabel(" " + kit.T("dashboard.network.disable") + " ")
+				toggleBtn.SetLabel(kit.T("dashboard.network.disable"))
 			} else {
 				content.SetText(kit.T("dashboard.network.proxy_disabled"))
 				statusIndicator.SetText(" [" + core.ColorMuted + "]○[-:-:-] " + kit.T("dashboard.status.stopped") + " ")
-				toggleBtn.SetLabel(" " + kit.T("dashboard.network.enable") + " ")
+				toggleBtn.SetLabel(kit.T("dashboard.network.enable"))
 			}
 		} else {
-			tabProxy.SetLabel(" □ " + kit.T("dashboard.network.system_proxy") + " ")
-			tabTun.SetLabel(" ■ " + kit.T("dashboard.network.tun") + " ")
 			if tunEnabled {
 				content.SetText(kit.T("dashboard.network.tun_enabled"))
 				statusIndicator.SetText(" [" + core.ColorOK + "::b]●[-:-:-] " + kit.T("dashboard.status.running") + " ")
-				toggleBtn.SetLabel(" " + kit.T("dashboard.network.disable") + " ")
+				toggleBtn.SetLabel(kit.T("dashboard.network.disable"))
 			} else {
 				var msg string
 				if !daemonIsRoot {
@@ -815,7 +816,7 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 				}
 				content.SetText(msg)
 				statusIndicator.SetText(" [" + core.ColorMuted + "]○[-:-:-] " + kit.T("dashboard.status.stopped") + " ")
-				toggleBtn.SetLabel(" " + kit.T("dashboard.network.enable") + " ")
+				toggleBtn.SetLabel(kit.T("dashboard.network.enable"))
 			}
 		}
 	}
@@ -835,16 +836,6 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 			app.QueueUpdateDraw(update)
 		}
 	}()
-
-	tabProxy.SetSelectedFunc(func() {
-		activeTab = 0
-		update()
-	})
-
-	tabTun.SetSelectedFunc(func() {
-		activeTab = 1
-		update()
-	})
 
 	toggleBtn.SetSelectedFunc(func() {
 		systemProxyTab := activeTab == 0
@@ -872,16 +863,12 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 
 	update()
 
-	tabs := tview.NewFlex().
-		AddItem(tabProxy, 0, 1, true).
-		AddItem(tabTun, 0, 1, true)
-
 	bottom := tview.NewFlex().
 		AddItem(statusIndicator, 0, 1, false).
-		AddItem(toggleBtn, 10, 0, true)
+		AddItem(toggleBtn, 0, 0, true)
 
 	card := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(tabs, 1, 0, true).
+		AddItem(tabBar, 1, 0, true).
 		AddItem(content, 0, 1, false).
 		AddItem(bottom, 1, 0, true)
 
@@ -912,59 +899,45 @@ func newProxyModeCard(app *tview.Application) (tview.Primitive, func()) {
 
 	content := tview.NewTextView().SetDynamicColors(true)
 
-	tabViews := make([]*tview.TextView, len(modes))
-	tabs := tview.NewFlex()
-
+	tabBar := widget.NewTabBar()
 	// refresh 在下方定义（从本地缓存恢复显示），点击回调失败时用于回滚显示
 	var refresh func()
 
 	update := func() {
-		for i, tv := range tabViews {
-			if i == activeMode {
-				tv.SetText(fmt.Sprintf("[white:blue:b] ▶ %s [-:-:-]", modes[i]))
-			} else {
-				tv.SetText(fmt.Sprintf("["+core.ColorMuted+"]   %s [-]", modes[i]))
-			}
-		}
+		tabBar.SetActive(activeMode)
 		content.SetText(descriptions[activeMode])
 	}
 
-	for i := range modes {
-		idx := i
-		tv := tview.NewTextView().
-			SetDynamicColors(true).
-			SetTextAlign(tview.AlignCenter)
-		tv.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
-			if action == tview.MouseLeftClick {
-				mode := modeValues[idx]
-				if mode == core.GlobalConfig().ProxyMode {
-					return action, event // 模式未变化，不触发保存
+	// applyMode 切换代理模式并持久化。失败时回滚到本地缓存里的实际生效值。
+	applyMode := func(idx int) {
+		mode := modeValues[idx]
+		if mode == core.GlobalConfig().ProxyMode {
+			return // 模式未变化，不触发保存
+		}
+		activeMode = idx
+		update()
+		go func() {
+			// 基于服务端最新配置提交单字段变更，避免整份覆盖并发修改
+			if _, err := core.MutateServerConfig(func(cfg *core.Config) {
+				cfg.ProxyMode = mode
+			}); err != nil {
+				core.Warnf("切换代理模式失败: %v", err)
+				if app != nil {
+					app.QueueUpdateDraw(refresh)
 				}
-				activeMode = idx
-				update()
-				go func() {
-					// 基于服务端最新配置提交单字段变更，避免整份覆盖并发修改
-					if _, err := core.MutateServerConfig(func(cfg *core.Config) {
-						cfg.ProxyMode = mode
-					}); err != nil {
-						core.Warnf("切换代理模式失败: %v", err)
-						// 保存失败：从本地缓存恢复显示为当前生效模式
-						if app != nil {
-							app.QueueUpdateDraw(refresh)
-						}
-					}
-				}()
 			}
-			return action, event
-		})
-		tabViews[i] = tv
-		tabs.AddItem(tv, 0, 1, true)
+		}()
+	}
+
+	for i, mode := range modes {
+		idx := i
+		tabBar.Add(mode, func() { applyMode(idx) })
 	}
 
 	update()
 
 	card := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(tabs, 1, 0, true).
+		AddItem(tabBar, 1, 0, true).
 		AddItem(content, 0, 1, false)
 	card.SetBorder(true).SetTitle(" "+kit.T("dashboard.mode.title")+" ").SetBorderPadding(0, 0, 1, 1)
 	card.SetBackgroundColor(tview.Styles.PrimitiveBackgroundColor)

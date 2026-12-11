@@ -80,7 +80,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 
 	// 弹窗显示
 	showModal := func(title, message string) {
-		modal := tview.NewModal().
+		modal := widget.NewModal().
 			SetText(fmt.Sprintf("%s\n\n%s", title, message)).
 			AddButtons([]string{kit.T("common.confirm")}).
 			SetDoneFunc(func(buttonIndex int, buttonLabel string) {
@@ -102,35 +102,30 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 	inputField.SetBorder(true)
 
 	// 导入按钮
-	importBtn := tview.NewButton(kit.T("subscription.import_button"))
-	importBtn.SetBorder(false)
+	importBtn := widget.NewButton(kit.T("subscription.import_button"))
 
 	// 文件/粘贴导入按钮
-	contentBtn := tview.NewButton(kit.T("subscription.content_button"))
-	contentBtn.SetBorder(false)
+	contentBtn := widget.NewButton(kit.T("subscription.content_button"))
 
 	// 新建按钮
-	newBtn := tview.NewButton(kit.T("subscription.new_button"))
-	newBtn.SetBorder(false)
+	newBtn := widget.NewButton(kit.T("subscription.new_button"))
 
 	// 顶部工具栏：按钮之间用 2 格空隙隔开，避免挤在一起。
 	toolbar := tview.NewFlex().
 		AddItem(inputField, 0, 1, false).
 		AddItem(nil, 2, 0, false).
-		AddItem(importBtn, 10, 0, false).
+		AddItem(importBtn, importBtn.MinWidth(), 0, false).
 		AddItem(nil, 2, 0, false).
-		AddItem(contentBtn, 14, 0, false).
+		AddItem(contentBtn, contentBtn.MinWidth(), 0, false).
 		AddItem(nil, 2, 0, false).
-		AddItem(newBtn, 10, 0, false)
+		AddItem(newBtn, newBtn.MinWidth(), 0, false)
 
 	// 订阅卡片列表容器
 	listFlex := tview.NewFlex().SetDirection(tview.FlexRow)
 
 	// 分页按钮
-	prevBtn := tview.NewButton(" < ")
-	prevBtn.SetBorder(false)
-	nextBtn := tview.NewButton(" > ")
-	nextBtn.SetBorder(false)
+	prevBtn := widget.NewButton("<")
+	nextBtn := widget.NewButton(">")
 	pageInfo := tview.NewTextView().
 		SetTextAlign(tview.AlignCenter).
 		SetDynamicColors(true)
@@ -141,9 +136,9 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 		SetText("")
 
 	bottomBar := tview.NewFlex().
-		AddItem(prevBtn, 5, 0, false).
+		AddItem(prevBtn, prevBtn.MinWidth(), 0, false).
 		AddItem(pageInfo, 12, 0, false).
-		AddItem(nextBtn, 5, 0, false).
+		AddItem(nextBtn, nextBtn.MinWidth(), 0, false).
 		AddItem(statusBar, 0, 1, false)
 
 	// 计算总页数
@@ -252,7 +247,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 		sub := subscriptions[idx]
 		var nameField *tview.InputField
 		widget.ShowOverlay(app, pages, "subscription-editor", kit.T("subscription.editor_title"), func(close func()) (tview.Primitive, tview.Primitive) {
-			form := tview.NewForm().SetButtonsAlign(tview.AlignRight)
+			form := widget.NewForm().SetButtonsAlign(tview.AlignRight)
 			nameField = tview.NewInputField().SetLabel(kit.T("subscription.name_label")).SetText(sub.Name)
 			urlField := tview.NewInputField().SetLabel(kit.T("subscription.url_label")).SetText(sub.URL)
 			strategyLabels := []string{kit.T("subscription.fetch_direct"), kit.T("subscription.fetch_local_mihomo"), kit.T("subscription.fetch_system")}
@@ -273,8 +268,8 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 				userAgentField.SetDisabled(true)
 			}
 			form.AddFormItem(nameField).AddFormItem(urlField).AddFormItem(strategyField).AddFormItem(userAgentField)
-			save := tview.NewButton(kit.T("subscription.save_button"))
-			cancel := tview.NewButton(kit.T("subscription.cancel_button")).SetSelectedFunc(close)
+			save := widget.NewButton(kit.T("subscription.save_button"))
+			cancel := widget.NewButton(kit.T("subscription.cancel_button")).SetSelectedFunc(close)
 			save.SetSelectedFunc(func() {
 				name, rawURL := strings.TrimSpace(nameField.GetText()), strings.TrimSpace(urlField.GetText())
 				if name == "" {
@@ -408,20 +403,17 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			info := tview.NewTextView().SetText(infoText).SetDynamicColors(true)
 
 			// 编辑按钮
-			editBtn := tview.NewButton(kit.T("subscription.edit_button"))
-			editBtn.SetBorder(false)
+			editBtn := widget.NewButton(kit.T("subscription.edit_button"))
 			editBtn.SetSelectedFunc(func() { editSub(idx) })
 
 			// 刷新按钮
-			refreshBtn := tview.NewButton(kit.T("subscription.refresh_button"))
-			refreshBtn.SetBorder(false)
+			refreshBtn := widget.NewButton(kit.T("subscription.refresh_button"))
 			refreshBtn.SetSelectedFunc(func() {
 				refreshSub(idx)
 			})
 
 			// 删除按钮
-			deleteBtn := tview.NewButton(kit.T("subscription.delete_button"))
-			deleteBtn.SetBorder(false)
+			deleteBtn := widget.NewButton(kit.T("subscription.delete_button"))
 			deleteBtn.SetSelectedFunc(func() {
 				deleteSub(idx)
 			})
@@ -527,7 +519,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 	// 文件/粘贴导入：使用显式来源模式并将焦点固定到弹窗，避免粘贴落入背景 URL 输入框。
 	contentBtn.SetSelectedFunc(func() {
 		widget.ShowOverlay(app, pages, "content-import", kit.T("subscription.content_import_title"), func(close func()) (tview.Primitive, tview.Primitive) {
-			form := tview.NewForm()
+			form := widget.NewForm()
 			nameField := tview.NewInputField().SetLabel(kit.T("subscription.name_label"))
 			modeField := tview.NewDropDown().SetLabel(kit.T("subscription.source_label")).SetOptions([]string{kit.T("subscription.source_pasted"), kit.T("subscription.source_file")}, nil)
 			contentField := tview.NewTextArea().SetPlaceholder(kit.T("subscription.content_placeholder"))

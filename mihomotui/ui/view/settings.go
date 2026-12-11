@@ -23,7 +23,7 @@ type settingItem struct {
 type labeledButton struct {
 	*tview.Box
 	label      string
-	btn        *tview.Button
+	btn        *widget.Button
 	finished   func(tcell.Key)
 	disabled   bool
 	labelWidth int
@@ -34,7 +34,7 @@ func newLabeledButton(label, btnLabel string, selected func()) *labeledButton {
 	lb := &labeledButton{
 		Box:   tview.NewBox(),
 		label: label,
-		btn:   tview.NewButton(btnLabel),
+		btn:   widget.NewButton(btnLabel),
 	}
 	lb.btn.SetSelectedFunc(selected)
 	lb.Box.Primitive = lb
@@ -153,19 +153,13 @@ func isProxyPortField(label string) bool {
 func NewSettingsPage(app *tview.Application) tview.Primitive {
 	activeTab := 0 // 0=系统设置, 1=mihomo设置, 2=关于
 
-	// Tab 按钮
-	tabSystem := tview.NewButton(" " + kit.T("settings.system") + " ")
-	tabSystem.SetBorder(false)
-	tabMihomo := tview.NewButton(" " + kit.T("settings.mihomo") + " ")
-	tabMihomo.SetBorder(false)
-	tabAbout := tview.NewButton(" " + kit.T("settings.about") + " ")
-	tabAbout.SetBorder(false)
-
 	// Tab 栏
-	tabs := tview.NewFlex().
-		AddItem(tabSystem, 0, 1, true).
-		AddItem(tabMihomo, 0, 1, true).
-		AddItem(tabAbout, 0, 1, true)
+	tabs := widget.NewTabBar()
+	var switchContent func(tab int)
+	tabs.Add(kit.T("settings.system"), func() { switchContent(0) })
+	tabs.Add(kit.T("settings.mihomo"), func() { switchContent(1) })
+	tabs.Add(kit.T("settings.about"), func() { switchContent(2) })
+	tabs.SetActive(activeTab)
 
 	// 内容区域
 	content := tview.NewFlex()
@@ -176,7 +170,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 
 	// 弹窗显示（提前定义供表单保存回调使用）
 	showModal := func(title, message string) {
-		modal := tview.NewModal().
+		modal := widget.NewModal().
 			SetText(fmt.Sprintf("%s\n\n%s", title, message)).
 			AddButtons([]string{kit.T("common.confirm")}).
 			SetDoneFunc(func(buttonIndex int, buttonLabel string) {
@@ -371,7 +365,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 	// ---------- 系统设置 ----------
 	// 注意：控件回调不再预写页面配置快照，"原始值"一律以本地缓存 GlobalConfig()
 	// （每次保存成功后与服务端同步）为准；保存失败时据此恢复控件显示。
-	systemForm = tview.NewForm()
+	systemForm = widget.NewForm()
 	addSetting := func(form *tview.Form, id string, item tview.FormItem) *tview.Form {
 		return form.AddFormItem(&settingItem{FormItem: item, id: id})
 	}
@@ -481,7 +475,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 	systemForm.SetBorder(true).SetTitle(" " + kit.T("settings.system") + " ")
 
 	// ---------- mihomo 设置 ----------
-	mihomoForm := tview.NewForm()
+	mihomoForm := widget.NewForm()
 	for _, item := range []struct {
 		id, label, value string
 	}{
@@ -621,8 +615,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 			kit.T("settings.about.repository") + "\n\n[" + core.ColorMuted + "]© 2025 youmetme[-]")
 	aboutText.SetBorder(true).SetTitle(" " + kit.T("settings.about") + " ")
 
-	shutdownBtn := tview.NewButton(" " + kit.T("settings.shutdown") + " ")
-	shutdownBtn.SetBorder(false)
+	shutdownBtn := widget.NewButton(kit.T("settings.shutdown"))
 	shutdownBtn.SetSelectedFunc(func() {
 		go func() {
 			client, err := core.GetIPCClient()
@@ -637,27 +630,8 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 		AddItem(aboutText, 0, 1, false).
 		AddItem(shutdownBtn, 1, 0, true)
 
-	// 更新 Tab 样式
-	updateTabs := func() {
-		if activeTab == 0 {
-			tabSystem.SetLabel("[black:blue:b] " + kit.T("settings.system") + " [-:-:-]")
-		} else {
-			tabSystem.SetLabel(" " + kit.T("settings.system") + " ")
-		}
-		if activeTab == 1 {
-			tabMihomo.SetLabel("[black:blue:b] " + kit.T("settings.mihomo") + " [-:-:-]")
-		} else {
-			tabMihomo.SetLabel(" " + kit.T("settings.mihomo") + " ")
-		}
-		if activeTab == 2 {
-			tabAbout.SetLabel("[black:blue:b] " + kit.T("settings.about") + " [-:-:-]")
-		} else {
-			tabAbout.SetLabel(" " + kit.T("settings.about") + " ")
-		}
-	}
-
 	// 切换内容
-	switchContent := func(tab int) {
+	switchContent = func(tab int) {
 		activeTab = tab
 		content.Clear()
 		switch tab {
@@ -668,16 +642,11 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 		case 2:
 			content.AddItem(aboutPage, 0, 1, true)
 		}
-		updateTabs()
+		tabs.SetActive(tab)
 	}
 
-	// Tab 点击事件
-	tabSystem.SetSelectedFunc(func() { switchContent(0) })
-	tabMihomo.SetSelectedFunc(func() { switchContent(1) })
-	tabAbout.SetSelectedFunc(func() { switchContent(2) })
-
 	// 初始化
-	updateTabs()
+	tabs.SetActive(activeTab)
 	content.AddItem(systemForm, 0, 1, true)
 
 	// 主布局
@@ -701,8 +670,8 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 				SetPlaceholder(kit.T("settings.address_placeholder"))
 			input.SetBorder(true).SetTitle(" " + kit.T("settings.input") + " ")
 
-			addBtn := tview.NewButton(" " + kit.T("common.add") + " ")
-			closeBtn := tview.NewButton(" " + kit.T("common.close") + " ")
+			addBtn := widget.NewButton(kit.T("common.add"))
+			closeBtn := widget.NewButton(kit.T("common.close"))
 			hint := tview.NewTextView().
 				SetDynamicColors(true).
 				SetText("[" + core.ColorMuted + "]" + kit.T("settings.exclude_hint") + "[-]")
@@ -739,7 +708,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 				for i, addr := range addrs {
 					idx, entry := i, addr
 					info := tview.NewTextView().SetText(fmt.Sprintf(" %d. %s", idx+1, entry))
-					del := tview.NewButton(" " + kit.T("common.delete") + " ")
+					del := widget.NewButton(kit.T("common.delete"))
 					del.SetSelectedFunc(func() {
 						widget.ShowConfirmModal(app, settingsPages, kit.T("settings.confirm_delete"), entry, func() {
 							commitAddrs(func(cur []string) []string {
@@ -803,10 +772,10 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 
 			topBar := tview.NewFlex().
 				AddItem(input, 0, 1, true).
-				AddItem(addBtn, 10, 0, false)
+				AddItem(addBtn, addBtn.MinWidth(), 0, false)
 			bottomBar := tview.NewFlex().
 				AddItem(hint, 0, 1, false).
-				AddItem(closeBtn, 10, 0, false)
+				AddItem(closeBtn, closeBtn.MinWidth(), 0, false)
 			body := tview.NewFlex().SetDirection(tview.FlexRow).
 				AddItem(topBar, 3, 0, true).
 				AddItem(list, 0, 1, false).
@@ -830,8 +799,8 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 				SetPlaceholder(kit.T("settings.domain_placeholder"))
 			input.SetBorder(true).SetTitle(" " + kit.T("settings.input") + " ")
 
-			addBtn := tview.NewButton(" " + kit.T("common.add") + " ")
-			closeBtn := tview.NewButton(" " + kit.T("common.close") + " ")
+			addBtn := widget.NewButton(kit.T("common.add"))
+			closeBtn := widget.NewButton(kit.T("common.close"))
 			hint := tview.NewTextView().
 				SetDynamicColors(true).
 				SetText("[" + core.ColorMuted + "]" + kit.T("settings.fakeip_hint") + "[-]")
@@ -868,7 +837,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 				for i, addr := range addrs {
 					idx, entry := i, addr
 					info := tview.NewTextView().SetText(fmt.Sprintf(" %d. %s", idx+1, entry))
-					del := tview.NewButton(" " + kit.T("common.delete") + " ")
+					del := widget.NewButton(kit.T("common.delete"))
 					del.SetSelectedFunc(func() {
 						widget.ShowConfirmModal(app, settingsPages, kit.T("settings.confirm_delete"), entry, func() {
 							commitFilter(func(cur []string) []string {
@@ -932,10 +901,10 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 
 			topBar := tview.NewFlex().
 				AddItem(input, 0, 1, true).
-				AddItem(addBtn, 10, 0, false)
+				AddItem(addBtn, addBtn.MinWidth(), 0, false)
 			bottomBar := tview.NewFlex().
 				AddItem(hint, 0, 1, false).
-				AddItem(closeBtn, 10, 0, false)
+				AddItem(closeBtn, closeBtn.MinWidth(), 0, false)
 			body := tview.NewFlex().SetDirection(tview.FlexRow).
 				AddItem(topBar, 3, 0, true).
 				AddItem(list, 0, 1, false).

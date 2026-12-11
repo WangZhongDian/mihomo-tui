@@ -13,6 +13,7 @@ import (
 	"mihomotui/mihomotui/core"
 	"mihomotui/mihomotui/i18n"
 	"mihomotui/mihomotui/ui/kit"
+	"mihomotui/mihomotui/ui/widget"
 )
 
 var embeddedDaemonStarted bool
@@ -44,6 +45,12 @@ func Run(standalone bool) error {
 	// （关了就没有任何悬停事件）。性能靠下面的节流解决：
 	// 移动事件只更新状态，重绘由 60ms 窗口合并，不再逐事件整屏重画。
 	app := tview.NewApplication().EnableMouse(true).EnablePaste(true)
+	// 按钮的悬停高亮需要一次重绘，而按钮自己拿不到 Application；
+	// 这里把重绘入口注入进去（幂等，重复调用只覆盖同一个回调）。
+	widget.SetRedrawRequest(func() { app.QueueUpdateDraw(func() {}) })
+	// 指针从一个布局区域直接移到另一个区域时，原容器收不到后续移动事件，
+	// 悬停高亮会留在原地。应用层拦截一次移动做兜底清理。
+	widget.InstallHoverTracking(app)
 	root := tview.NewPages()
 	root.Focus(func(p tview.Primitive) { app.SetFocus(p) })
 	var mainLayout tview.Primitive
@@ -153,6 +160,10 @@ func newMainLayout(app *tview.Application) tview.Primitive {
 		AddItem(" "+i18n.T("nav.resources"), "", 0, switchPage("resources")).
 		AddItem(" "+i18n.T("nav.settings"), "", 0, switchPage("settings"))
 	navList.SetBorder(true).SetTitle(" " + i18n.T("nav.menu") + " ").SetTitleAlign(tview.AlignCenter)
+	// 导航选中项默认是"亮白底 + 深色字"，在深色界面上是一条刺眼的白条。
+	// 改成与按钮焦点态同源的强调色填充，保持全界面统一。
+	navList.SetSelectedStyle(tcell.StyleDefault.Background(kit.ColorAccent).Foreground(kit.ColorSurface))
+	navList.SetSelectedFocusOnly(false)
 	navList.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if event.Key() == tcell.KeyTab {
 			app.SetFocus(pages)
@@ -182,7 +193,7 @@ func newLanguageSetupPage(app *tview.Application, done func()) tview.Primitive {
 	pages := tview.NewPages()
 	pages.Focus(func(p tview.Primitive) { app.SetFocus(p) })
 	status := tview.NewTextView().SetTextAlign(tview.AlignCenter).SetDynamicColors(true)
-	form := tview.NewForm()
+	form := widget.NewForm()
 	selected := 0
 	if i18n.Language() == i18n.English {
 		selected = 1

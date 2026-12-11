@@ -6,6 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"mihomotui/mihomotui/ui/widget"
 )
 
 func TestSettingsPageRendersEnglishAndUsesStableFields(t *testing.T) {
@@ -20,8 +21,8 @@ func TestSettingsPageRendersEnglishAndUsesStableFields(t *testing.T) {
 	}
 	pages := page.(*tview.Pages)
 	main := pages.GetPage("main").(*tview.Flex)
-	tabs := main.GetItem(0).(*tview.Flex)
-	tabs.GetItem(1).(*tview.Button).InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), func(tview.Primitive) {})
+	tabs := main.GetItem(0).(*widget.TabBar)
+	tabs.Flex.GetItem(1).(*widget.Button).InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), func(tview.Primitive) {})
 	text = renderedText(page, 150, 45)
 	if !strings.Contains(text, "HTTP port") {
 		t.Errorf("English mihomo settings missing HTTP port:\n%s", text)

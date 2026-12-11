@@ -11,6 +11,7 @@ import (
 	"github.com/rivo/uniseg"
 	"mihomotui/mihomotui/core"
 	"mihomotui/mihomotui/ui/kit"
+	"mihomotui/mihomotui/ui/widget"
 )
 
 // LogEntry 单条日志
@@ -98,8 +99,7 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 	levelDropdown.SetCurrentOption(0)
 
 	// 清空按钮
-	clearBtn := tview.NewButton(" " + kit.T("logs.clear") + " ")
-	clearBtn.SetBorder(false)
+	clearBtn := widget.NewButton(kit.T("logs.clear"))
 
 	// 自动跟随开关：开启时新日志到达后自动滚到底部。
 	//
@@ -119,7 +119,7 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 		AddItem(nil, 2, 0, false).
 		AddItem(followToggle, followToggleWidth(), 0, true).
 		AddItem(nil, 2, 0, false).
-		AddItem(clearBtn, 10, 0, true)
+		AddItem(clearBtn, clearBtn.MinWidth(), 0, true)
 
 	// 日志显示区域：关闭自动重绘，由批量定时器统一控制
 	logView := tview.NewTextView().
@@ -331,8 +331,14 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 	}()
 
 	// 主布局
+	//
+	// 工具栏只占 1 行；3 行高度来自上下各 1 行的留白。此前把工具栏本身
+	// 塞进 3 行高度里，各控件按自己的策略纵向对齐（按钮居中、下拉框贴顶），
+	// 结果「清空」掉到了第二行，看起来像换行错位。
 	page := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(toolbar, 3, 0, true).
+		AddItem(nil, 1, 0, false).
+		AddItem(toolbar, 1, 0, true).
+		AddItem(nil, 1, 0, false).
 		AddItem(logView, 0, 1, true)
 
 	return page

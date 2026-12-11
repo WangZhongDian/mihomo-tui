@@ -31,8 +31,8 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 	list := tview.NewFlex().SetDirection(tview.FlexRow)
 	list.SetBorder(true).SetTitle(kit.T("pools.list_title"))
 	status := tview.NewTextView().SetDynamicColors(true)
-	add := tview.NewButton(kit.T("pools.new_button"))
-	refresh := tview.NewButton(kit.T("pools.refresh_list_button"))
+	add := widget.NewButton(kit.T("pools.new_button"))
+	refresh := widget.NewButton(kit.T("pools.refresh_list_button"))
 	toolbar := tview.NewFlex().AddItem(add, 16, 0, true).AddItem(refresh, 14, 0, false).AddItem(status, 0, 1, false)
 	base := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(toolbar, 3, 0, false).AddItem(list, 0, 1, true)
 	pages.AddPage("base", base, true, true)
@@ -40,7 +40,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 	var cfg *core.Config
 	var render func()
 	showModal := func(title, text string) {
-		modal := tview.NewModal().SetText(title + "\n\n" + text).AddButtons([]string{kit.T("common.confirm")}).SetDoneFunc(func(int, string) { pages.RemovePage("modal"); app.SetFocus(pages); app.SetFocus(add) })
+		modal := widget.NewModal().SetText(title + "\n\n" + text).AddButtons([]string{kit.T("common.confirm")}).SetDoneFunc(func(int, string) { pages.RemovePage("modal"); app.SetFocus(pages); app.SetFocus(add) })
 		pages.RemovePage("modal")
 		pages.AddPage("modal", modal, true, true)
 		app.SetFocus(modal)
@@ -97,7 +97,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 				members = append(members, existing.Members...)
 				active = existing.ActiveMemberID
 			}
-			form := tview.NewForm().SetButtonsAlign(tview.AlignRight)
+			form := widget.NewForm().SetButtonsAlign(tview.AlignRight)
 			nameField = tview.NewInputField().SetLabel(kit.T("pools.name_label")).SetText(name)
 			modeDropdown := tview.NewDropDown().SetLabel(kit.T("pools.mode_label"))
 			modeOptions := []string{kit.T("pools.mode_failover_option"), kit.T("pools.mode_merge_option")}
@@ -154,7 +154,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 				optionIDs = append(optionIDs, sub.ID)
 			}
 			selector.SetOptions(options, nil)
-			addMember := tview.NewButton(kit.T("pools.add_member_button")).SetSelectedFunc(func() {
+			addMember := widget.NewButton(kit.T("pools.add_member_button")).SetSelectedFunc(func() {
 				idx, _ := selector.GetCurrentOption()
 				if idx <= 0 {
 					return
@@ -184,7 +184,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 				selector.SetOptions(options, nil)
 				selector.SetCurrentOption(0)
 			})
-			up := tview.NewButton(kit.T("pools.move_up")).SetSelectedFunc(func() {
+			up := widget.NewButton(kit.T("pools.move_up")).SetSelectedFunc(func() {
 				i := memberList.GetCurrentItem()
 				if i > 0 && i < len(members) {
 					members[i-1], members[i] = members[i], members[i-1]
@@ -192,7 +192,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 					memberList.SetCurrentItem(i - 1)
 				}
 			})
-			down := tview.NewButton(kit.T("pools.move_down")).SetSelectedFunc(func() {
+			down := widget.NewButton(kit.T("pools.move_down")).SetSelectedFunc(func() {
 				i := memberList.GetCurrentItem()
 				if i >= 0 && i < len(members)-1 {
 					members[i+1], members[i] = members[i], members[i+1]
@@ -200,14 +200,14 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 					memberList.SetCurrentItem(i + 1)
 				}
 			})
-			activate := tview.NewButton(kit.T("pools.set_active")).SetSelectedFunc(func() {
+			activate := widget.NewButton(kit.T("pools.set_active")).SetSelectedFunc(func() {
 				i := memberList.GetCurrentItem()
 				if i >= 0 && i < len(members) {
 					active = members[i]
 					rebuildMembers()
 				}
 			})
-			remove := tview.NewButton(kit.T("pools.remove_member")).SetSelectedFunc(func() {
+			remove := widget.NewButton(kit.T("pools.remove_member")).SetSelectedFunc(func() {
 				i := memberList.GetCurrentItem()
 				if i >= 0 && i < len(members) {
 					removed := members[i]
@@ -239,7 +239,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 					selector.SetCurrentOption(0)
 				}
 			})
-			toggleDisable := tview.NewButton(kit.T("pools.toggle_disabled")).SetSelectedFunc(func() {
+			toggleDisable := widget.NewButton(kit.T("pools.toggle_disabled")).SetSelectedFunc(func() {
 				i := memberList.GetCurrentItem()
 				if i < 0 || i >= len(members) {
 					return
@@ -286,8 +286,8 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 				AddItem(remove, 8, 0, false).
 				AddItem(nil, 1, 0, false).
 				AddItem(toggleDisable, 12, 0, false)
-			save := tview.NewButton(kit.T("pools.save_button"))
-			cancel := tview.NewButton(kit.T("pools.cancel_button")).SetSelectedFunc(close)
+			save := widget.NewButton(kit.T("pools.save_button"))
+			cancel := widget.NewButton(kit.T("pools.cancel_button")).SetSelectedFunc(close)
 			save.SetSelectedFunc(func() {
 				parsed, err := strconv.Atoi(strings.TrimSpace(intervalField.GetText()))
 				if err != nil || parsed <= 0 {
@@ -400,8 +400,8 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 				kit.SanitizeDisplayText(pool.Name), state, modeText, activeName, cache, len(pool.Members), pool.RefreshInterval, pool.LastSwitchAt, reason, runHint, skippedText)
 			info := tview.NewTextView().SetDynamicColors(true).SetWrap(true).SetText(content)
 			p := pool
-			edit := tview.NewButton(kit.T("pools.edit_button")).SetSelectedFunc(func() { showEditor(&p) })
-			flush := tview.NewButton(kit.T("pools.refresh_button")).SetSelectedFunc(func() {
+			edit := widget.NewButton(kit.T("pools.edit_button")).SetSelectedFunc(func() { showEditor(&p) })
+			flush := widget.NewButton(kit.T("pools.refresh_button")).SetSelectedFunc(func() {
 				go func() {
 					c, e := core.GetIPCClient()
 					if e == nil {
@@ -422,7 +422,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 					})
 				}()
 			})
-			deleteBtn := tview.NewButton(kit.T("pools.delete_button")).SetSelectedFunc(func() {
+			deleteBtn := widget.NewButton(kit.T("pools.delete_button")).SetSelectedFunc(func() {
 				go func() {
 					c, e := core.GetIPCClient()
 					var report *core.SubscriptionPoolUpdateResponse
@@ -452,7 +452,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 				AddItem(nil, 2, 0, false).
 				AddItem(flush, 8, 0, false).
 				AddItem(nil, 2, 0, false).
-				AddItem(deleteBtn, 8, 0, false)
+				AddItem(deleteBtn, deleteBtn.MinWidth(), 0, false)
 			card := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(info, 0, 1, false).AddItem(buttonRow, 1, 0, true)
 			card.SetBorder(true)
 			list.AddItem(card, 8, 0, false)
