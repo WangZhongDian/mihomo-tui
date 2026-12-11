@@ -184,6 +184,7 @@ rules.title: 规则
 "logs.level": "级别: "
 "logs.level.all": 全部
 "logs.clear": 清空
+"logs.autoscroll": 自动滚到底部
 
 # system proxy action
 "system_proxy.action.failed": 系统代理设置失败

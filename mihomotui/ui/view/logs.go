@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rivo/tview"
+	"github.com/rivo/uniseg"
 	"mihomotui/mihomotui/core"
 	"mihomotui/mihomotui/ui/kit"
 )
@@ -24,6 +25,60 @@ const maxLogBuffer = 2000
 // batchLogEntry 批量日志缓冲条目
 type batchLogEntry struct {
 	entries []LogEntry
+}
+
+// formatLogLine 把一条日志格式化为带颜色的单行文本。
+//
+// 日志正文来自 mihomo 与订阅节点名，含 `[US美国圣何塞02-0.1倍…]` 这类方括号
+// 段落时，tview 会把它们当成颜色/区域标签解析：轻则整段被吞掉，重则按标签
+// 宽度重新排版，把后续文字叠到同一行（表现为"叠字"）。正文必须转义为字面量。
+//
+// 时间与级别是本函数自己生成的可信文本，保持原样以保留颜色与对齐。
+func formatLogLine(entry LogEntry) string {
+	color := "white"
+	switch entry.Level {
+	case "DEBUG":
+		color = "gray"
+	case "INFO":
+		color = "green"
+	case "WARNING":
+		color = "yellow"
+	case "ERROR":
+		color = "red"
+	}
+	msg := kit.SanitizeDisplayText(entry.Msg)
+	return fmt.Sprintf("[%s]%s [%-7s] %s[-]\n", color, entry.Time, entry.Level, msg)
+}
+
+// logFollowAction 描述追加日志后应如何调整滚动位置。
+type logFollowAction int
+
+const (
+	// followStay 保持当前视口不动（用户关掉了自动跟随）。
+	followStay logFollowAction = iota
+	// followTail 滚到底部，跟随最新日志。
+	followTail
+)
+
+// decideFollow 根据开关状态决定追加日志后的滚动行为。
+//
+// 抽成纯函数是为了能脱离 tview 直接测试：开关语义（默认跟随、
+// 关闭后停在原位置）是这个功能的全部内容，值得单独锁住。
+func decideFollow(autoScroll bool) logFollowAction {
+	if autoScroll {
+		return followTail
+	}
+	return followStay
+}
+
+// followToggleWidth 按标签显示宽度计算复选框所需列数。
+//
+// tview 的 Checkbox 前缀是 "[X] "（4 列），标签本身宽度随语言变化
+// （中文"自动滚到底部"比英文"Follow tail"宽）。固定列宽在窄终端会
+// 把左侧下拉框挤掉，因此按实际显示宽度计算。
+func followToggleWidth() int {
+	// [X] + 空格 + 标签 + 左右各 1 格留白
+	return 4 + uniseg.StringWidth(kit.T("logs.autoscroll")) + 2
 }
 
 // NewLogsPage 创建日志页面
@@ -46,9 +101,23 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 	clearBtn := tview.NewButton(" " + kit.T("logs.clear") + " ")
 	clearBtn.SetBorder(false)
 
+	// 自动跟随开关：开启时新日志到达后自动滚到底部。
+	//
+	// tview 没有 Switch 控件，用 Checkbox 表达开关语义（方框勾选）。
+	// 默认开启：日志页的主要用途就是看最新输出。
+	autoScroll := true
+	followToggle := tview.NewCheckbox().
+		SetLabel(" " + kit.T("logs.autoscroll") + " ").
+		SetChecked(true)
+
 	// 顶部工具栏
+	//
+	// 复选框按标签宽度自适应，不固定列宽：中文标签在窄终端下会撑破固定宽度，
+	// 把下拉框挤没。级别下拉框吃掉剩余空间，窄屏时优先保证它可用。
 	toolbar := tview.NewFlex().
 		AddItem(levelDropdown, 0, 1, true).
+		AddItem(nil, 2, 0, false).
+		AddItem(followToggle, followToggleWidth(), 0, true).
 		AddItem(nil, 2, 0, false).
 		AddItem(clearBtn, 10, 0, true)
 
@@ -58,20 +127,21 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 		SetScrollable(true).
 		SetWrap(true)
 
-	// 单条日志格式化为字符串
-	formatLogLine := func(entry LogEntry) string {
-		color := "white"
-		switch entry.Level {
-		case "DEBUG":
-			color = "gray"
-		case "INFO":
-			color = "green"
-		case "WARNING":
-			color = "yellow"
-		case "ERROR":
-			color = "red"
+	// applyFollow 在追加文本后校正滚动位置。
+	//
+	// 关键：TextView.Write 内部只根据 trackEnd 决定是否跟到底，而
+	// ScrollToBeginning 会把 trackEnd 置 false。若不显式处理，
+	// 关闭开关后仍会因为 trackEnd 为 true 而继续自动滚到底。
+	applyFollow := func() {
+		switch decideFollow(autoScroll) {
+		case followTail:
+			logView.ScrollToEnd()
+		case followStay:
+			// 不跟随时把视口固定住：记录当前偏移，写入后恢复，
+			// 避免新日志把用户正在看的位置顶走。
+			row, column := logView.GetScrollOffset()
+			logView.ScrollTo(row, column)
 		}
-		return fmt.Sprintf("[%s]%s [%-7s] %s[-]\n", color, entry.Time, entry.Level, entry.Msg)
 	}
 
 	// 批量追加到视图：用 strings.Builder 一次性写入，减少 TextView 内部重排
@@ -85,6 +155,7 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 		}
 		if b.Len() > 0 {
 			fmt.Fprint(logView, b.String())
+			applyFollow()
 		}
 	}
 
@@ -101,7 +172,16 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 		if b.Len() > 0 {
 			fmt.Fprint(logView, b.String())
 		}
+		applyFollow()
 	}
+
+	// 开关切换：打开时立刻跳到底部，关闭时停在当前位置。
+	followToggle.SetChangedFunc(func(checked bool) {
+		autoScroll = checked
+		if checked {
+			logView.ScrollToEnd()
+		}
+	})
 
 	// 级别切换
 	levelDropdown.SetSelectedFunc(func(text string, index int) {
@@ -117,6 +197,7 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 	clearBtn.SetSelectedFunc(func() {
 		logs = logs[:0]
 		logView.Clear()
+		applyFollow()
 	})
 
 	// 批量日志缓冲 channel + 定时刷新

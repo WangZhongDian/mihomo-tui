@@ -184,6 +184,7 @@ rules.title: Rules
 "logs.level": "Level: "
 "logs.level.all": All
 "logs.clear": Clear
+"logs.autoscroll": Follow tail
 
 # system proxy action
 "system_proxy.action.failed": Failed to configure system proxy

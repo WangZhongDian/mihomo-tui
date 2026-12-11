@@ -885,7 +885,15 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			if e.Kind == core.BuiltInRuleMatch {
 				summary = "MATCH," + e.ProxyGroup
 			}
-			text := tview.NewTextView().SetDynamicColors(true).SetText(fmt.Sprintf("[%s] %s · %s\n%s", state, e.Name, e.Kind, summary))
+			// 名称/URL/策略组名都来自用户输入，可能含 `[HK]` 之类的方括号：
+			// 不转义会被 tview 当作样式标签，导致文字被吞或后续内容叠在一起。
+			text := tview.NewTextView().SetDynamicColors(true).SetText(fmt.Sprintf(
+				"[%s] %s · %s\n%s",
+				state,
+				kit.SanitizeDisplayText(e.Name),
+				kit.SanitizeDisplayText(string(e.Kind)),
+				kit.SanitizeDisplayText(summary),
+			))
 			toggle, edit, reset := tview.NewButton(kit.T("rules.builtin.toggle")), tview.NewButton(kit.T("rules.builtin.edit")), tview.NewButton(kit.T("rules.builtin.restore"))
 			up, down := tview.NewButton("↑"), tview.NewButton("↓")
 			if e.Kind == core.BuiltInRuleMatch {
