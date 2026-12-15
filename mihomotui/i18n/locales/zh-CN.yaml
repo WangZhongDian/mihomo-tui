@@ -235,6 +235,8 @@ subscription.refresh_sync_failed: 刷新成功，但同步失败
 subscription.refresh_success: 刷新成功
 subscription.refreshed_name: "已刷新订阅: {{.Name}}"
 subscription.delete_failed: 删除失败
+subscription.delete_success: 已删除订阅
+subscription.confirm_delete: 确认删除订阅？
 subscription.editor_title: 编辑订阅（Esc 取消）
 subscription.name_label: "名称: "
 subscription.url_label: "订阅链接: "

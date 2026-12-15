@@ -235,6 +235,8 @@ subscription.refresh_sync_failed: Refreshed, but synchronization failed
 subscription.refresh_success: Refresh successful
 subscription.refreshed_name: "Refreshed subscription: {{.Name}}"
 subscription.delete_failed: Delete failed
+subscription.delete_success: Subscription deleted
+subscription.confirm_delete: Delete this subscription?
 subscription.editor_title: Edit subscription (Esc to cancel)
 subscription.name_label: "Name: "
 subscription.url_label: "Subscription URL: "

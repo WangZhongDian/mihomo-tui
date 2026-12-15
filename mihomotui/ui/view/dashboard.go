@@ -313,8 +313,13 @@ func NewDashboard(app *tview.Application) (kit.Page, func()) {
 	rootPages := tview.NewPages()
 	rootPages.Focus(func(p tview.Primitive) { app.SetFocus(p) })
 
-	showModal := func(title, message string) {
-		widget.ShowAlertModal(app, rootPages, title, message)
+	// 结果提示：短文案走提示条，长文案（下载失败的手动指引、停止内核
+	// 后的环境变量提示）仍是弹窗。
+	showError := func(title, message string) {
+		widget.ShowNoticeWithLevel(widget.ToastLevelError, app, rootPages, title, message)
+	}
+	showSuccess := func(title, message string) {
+		widget.ShowNoticeWithLevel(widget.ToastLevelSuccess, app, rootPages, title, message)
 	}
 
 	// 订阅信息卡片
@@ -465,9 +470,9 @@ func NewDashboard(app *tview.Application) (kit.Page, func()) {
 
 	// 根级 Pages 容器与弹窗（已在页面开头创建，供各卡片共用）
 
-	// 内核状态卡片（使用根级 showModal）。停止内核会自动关闭系统代理，
+	// 内核状态卡片（使用根级提示条/弹窗）。停止内核会自动关闭系统代理，
 	// 因此把网络设置卡片的刷新回调传进去，保证显示与实际一致。
-	kernelCard := newKernelStatusCard(app, showModal, ctx, refreshNetCard)
+	kernelCard := newKernelStatusCard(app, showError, showSuccess, ctx, refreshNetCard)
 
 	// 使用 Grid 构建卡片网格布局
 	grid := tview.NewGrid().
@@ -552,7 +557,7 @@ func NewDashboard(app *tview.Application) (kit.Page, func()) {
 
 // newKernelStatusCard 创建内核状态卡片（显示运行状态 + 外部资源 + 启停按钮）
 // onKernelStopped 在停止内核后调用（此时系统代理已被自动关闭），用于刷新相关卡片显示。
-func newKernelStatusCard(app *tview.Application, showModal func(string, string), ctx context.Context, onKernelStopped func()) tview.Primitive {
+func newKernelStatusCard(app *tview.Application, showError, showSuccess func(string, string), ctx context.Context, onKernelStopped func()) tview.Primitive {
 	statusText := tview.NewTextView().
 		SetDynamicColors(true).
 		SetTextAlign(tview.AlignCenter)
@@ -655,14 +660,14 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 			client, err := core.GetIPCClient()
 			if err != nil {
 				appDo(app, func() {
-					showModal(kit.T("dashboard.connection_failed"), err.Error())
+					showError(kit.T("dashboard.connection_failed"), err.Error())
 				})
 				return
 			}
 			if isRunning {
 				if err := client.IPCStopMihomo(); err != nil {
 					appDo(app, func() {
-						showModal(kit.T("dashboard.kernel.stop_failed"), err.Error())
+						showError(kit.T("dashboard.kernel.stop_failed"), err.Error())
 					})
 					return
 				}
@@ -677,14 +682,14 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 				}
 				if disabled {
 					appDo(app, func() {
-						showModal(kit.T("dashboard.kernel.stopped_title"), kit.T("dashboard.kernel.proxy_auto_disabled")+"\n\n"+
+						showError(kit.T("dashboard.kernel.stopped_title"), kit.T("dashboard.kernel.proxy_auto_disabled")+"\n\n"+
 							core.SystemProxyClearHint())
 					})
 				}
 			} else {
 				if err := client.IPCStartMihomo(); err != nil {
 					appDo(app, func() {
-						showModal(kit.T("dashboard.kernel.start_failed"), err.Error())
+						showError(kit.T("dashboard.kernel.start_failed"), err.Error())
 					})
 					return
 				}
@@ -719,13 +724,13 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 			}
 			if err != nil {
 				appDo(app, func() {
-					showModal(kit.T("dashboard.resources.download_failed"), externalManualHelp(err))
+					showError(kit.T("dashboard.resources.download_failed"), externalManualHelp(err))
 					updateResText()
 				})
 				return
 			}
 			appDo(app, func() {
-				showModal(kit.T("dashboard.resources.download_succeeded"), kit.T("dashboard.resources.updated"))
+				showSuccess(kit.T("dashboard.resources.download_succeeded"), kit.T("dashboard.resources.updated"))
 				updateResText()
 			})
 		}()

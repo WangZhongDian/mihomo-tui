@@ -58,6 +58,8 @@ func Run(standalone bool) error {
 	// 循环内）里就会触发重绘，而 QueueUpdateDraw 会阻塞等待事件循环——
 	// 也就是等自己，界面会永久卡死（见 ui_queue.go）。
 	widget.SetRedrawRequest(func() { appDo(app, func() {}) })
+	// 结果提示条画在所有控件之上（右下角），不抢焦点、不吃事件。
+	widget.InstallToast(app)
 	// 指针从一个布局区域直接移到另一个区域时，原容器收不到后续移动事件，
 	// 悬停高亮会留在原地。应用层拦截一次移动做兜底清理。
 	widget.InstallHoverTracking(app)
@@ -105,6 +107,9 @@ func Run(standalone bool) error {
 	}()
 
 	err := app.SetRoot(root, true).Run()
+	// 提示条的定时器与重绘回调都指向已停止的应用，退出时必须清掉，
+	// 否则进程收尾期间还会往旧屏幕写内容。
+	widget.ClearToast()
 	kit.TerminalRestore()
 	if embeddedDaemonStarted {
 		if client, cerr := core.GetIPCClient(); cerr == nil {

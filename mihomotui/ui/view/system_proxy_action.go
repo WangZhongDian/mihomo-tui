@@ -48,15 +48,21 @@ func ToggleSystemProxy(app *tview.Application, pages *tview.Pages, enable bool, 
 				}
 				if err != nil {
 					core.Warnf("系统代理设置失败: %v", err)
-					widget.ShowAlertModal(app, pages, kit.T("system_proxy.action.failed"), err.Error())
+					// 错误链可能很长，交给 ShowNoticeWithLevel 决定提示条还是弹窗。
+					widget.ShowNoticeWithLevel(widget.ToastLevelError, app, pages, kit.T("system_proxy.action.failed"), err.Error())
 					return
 				}
+				// 开启/关闭本身是"一句话结论"，用提示条即可；紧随其后的
+				// 操作指引（source / unset 命令）是多行内容，必须完整可读，
+				// 仍用窗——截断成一行会给出残缺的命令。
 				if enable {
 					core.Infof("系统代理已开启")
+					widget.ShowToast(widget.ToastLevelSuccess, kit.T("system_proxy.action.enabled"))
 					widget.ShowAlertModal(app, pages, kit.T("system_proxy.action.enabled"), core.SystemProxySessionHint())
 					return
 				}
 				core.Infof("系统代理已关闭")
+				widget.ShowToast(widget.ToastLevelSuccess, kit.T("system_proxy.action.disabled"))
 				widget.ShowAlertModal(app, pages, kit.T("system_proxy.action.disabled"), core.SystemProxyClearHint())
 			})
 		}()

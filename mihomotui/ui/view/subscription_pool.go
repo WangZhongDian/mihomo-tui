@@ -44,11 +44,9 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 
 	var cfg *core.Config
 	var render func()
-	showModal := func(title, text string) {
-		modal := widget.NewModal().SetText(title + "\n\n" + text).AddButtons([]string{kit.T("common.confirm")}).SetDoneFunc(func(int, string) { pages.RemovePage("modal"); app.SetFocus(pages); app.SetFocus(add) })
-		pages.RemovePage("modal")
-		pages.AddPage("modal", modal, true, true)
-		app.SetFocus(modal)
+	// 结果提示：短文案走提示条，长文案（错误链）仍是弹窗。
+	showError := func(title, text string) {
+		widget.ShowNoticeWithLevel(widget.ToastLevelError, app, pages, title, text)
 	}
 	load := func(done func(error)) {
 		go func() {
@@ -82,7 +80,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 	var showEditor func(existing *core.SubscriptionPool)
 	showEditor = func(existing *core.SubscriptionPool) {
 		if cfg == nil {
-			showModal(kit.T("pools.edit_unavailable"), kit.T("pools.data_not_loaded"))
+			showError(kit.T("pools.edit_unavailable"), kit.T("pools.data_not_loaded"))
 			return
 		}
 		var nameField *tview.InputField
@@ -272,7 +270,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 					}
 					appDo(app, func() {
 						if err != nil {
-							showModal(kit.T("pools.toggle_failed"), err.Error())
+							showError(kit.T("pools.toggle_failed"), err.Error())
 							return
 						}
 						cfg.Subscriptions[si].Disabled = newDisabled
@@ -297,11 +295,11 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 			save.SetSelectedFunc(func() {
 				parsed, err := strconv.Atoi(strings.TrimSpace(intervalField.GetText()))
 				if err != nil || parsed <= 0 {
-					showModal(kit.T("pools.save_failed"), kit.T("pools.invalid_refresh_interval"))
+					showError(kit.T("pools.save_failed"), kit.T("pools.invalid_refresh_interval"))
 					return
 				}
 				if enabledBox.IsChecked() && len(members) == 0 {
-					showModal(kit.T("pools.save_failed"), kit.T("pools.member_required"))
+					showError(kit.T("pools.save_failed"), kit.T("pools.member_required"))
 					return
 				}
 				req := poolRequest(members, active, strings.TrimSpace(nameField.GetText()), mode, enabledBox.IsChecked(), parsed)
@@ -317,18 +315,18 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 					}
 					appDo(app, func() {
 						if err != nil {
-							showModal(kit.T("pools.save_failed"), err.Error())
+							showError(kit.T("pools.save_failed"), err.Error())
 							return
 						}
 						close()
 						load(func(e error) {
 							if e != nil {
-								showModal(kit.T("pools.sync_failed"), e.Error())
+								showError(kit.T("pools.sync_failed"), e.Error())
 								return
 							}
 							render()
 							if report != nil && !report.Applied {
-								showModal(kit.T("pools.saved_not_applied"), applyFailureText(report))
+								showError(kit.T("pools.saved_not_applied"), applyFailureText(report))
 							}
 						})
 					})
@@ -420,12 +418,12 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 					}
 					appDo(app, func() {
 						if e != nil {
-							showModal(kit.T("pools.refresh_failed"), e.Error())
+							showError(kit.T("pools.refresh_failed"), e.Error())
 							return
 						}
 						load(func(err error) {
 							if err != nil {
-								showModal(kit.T("pools.sync_failed"), err.Error())
+								showError(kit.T("pools.sync_failed"), err.Error())
 							} else {
 								render()
 							}
@@ -447,17 +445,17 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 					}
 					appDo(app, func() {
 						if e != nil {
-							showModal(kit.T("pools.delete_failed"), e.Error())
+							showError(kit.T("pools.delete_failed"), e.Error())
 							return
 						}
 						load(func(err error) {
 							if err != nil {
-								showModal(kit.T("pools.sync_failed"), err.Error())
+								showError(kit.T("pools.sync_failed"), err.Error())
 								return
 							}
 							render()
 							if report != nil && !report.Applied {
-								showModal(kit.T("pools.deleted_not_applied"), applyFailureText(report))
+								showError(kit.T("pools.deleted_not_applied"), applyFailureText(report))
 							}
 						})
 					})
@@ -486,7 +484,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 			}
 			if err != nil {
 				loadingDone()
-				showModal(kit.T("pools.refresh_failed"), err.Error())
+				showError(kit.T("pools.refresh_failed"), err.Error())
 				return
 			}
 			render()

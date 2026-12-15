@@ -332,15 +332,16 @@ func newRulesListPageWithReload(app *tview.Application, pages *tview.Pages) (tvi
 func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primitive {
 	cfg := core.GlobalConfig()
 
-	showModal := func(title, message string) {
-		modal := widget.NewModal().
-			SetText(fmt.Sprintf("%s\n\n%s", title, message)).
-			AddButtons([]string{kit.T("common.confirm")}).
-			SetDoneFunc(func(buttonIndex int, buttonLabel string) {
-				pages.HidePage("modal")
-				pages.RemovePage("modal")
-			})
-		pages.AddPage("modal", modal, true, true)
+	// 结果提示：短文案走提示条，长文案（错误链/指引）仍是弹窗。
+	// 需要用户决策的（选策略、确认恢复默认规则）仍用弹窗，不经这里。
+	notify := func(level widget.ToastLevel, title, message string) {
+		widget.ShowNoticeWithLevel(level, app, pages, title, message)
+	}
+	showError := func(title, message string) {
+		notify(widget.ToastLevelError, title, message)
+	}
+	showSuccess := func(title, message string) {
+		notify(widget.ToastLevelSuccess, title, message)
 	}
 
 	ruleProviders := []core.RuleProviderSubscription{}
@@ -418,17 +419,17 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		go func() {
 			client, err := core.GetIPCClient()
 			if err != nil {
-				appDo(app, func() { showModal(kit.T("rules.provider.refresh_failed"), err.Error()) })
+				appDo(app, func() { showError(kit.T("rules.provider.refresh_failed"), err.Error()) })
 				return
 			}
 			if err := client.IPCRefreshRuleProvider(name); err != nil {
-				appDo(app, func() { showModal(kit.T("rules.provider.refresh_failed"), err.Error()) })
+				appDo(app, func() { showError(kit.T("rules.provider.refresh_failed"), err.Error()) })
 				return
 			}
 			cfg2, err := client.IPCGetConfig()
 			appDo(app, func() {
 				if err != nil {
-					showModal(kit.T("rules.provider.refresh_sync_failed"), err.Error())
+					showError(kit.T("rules.provider.refresh_sync_failed"), err.Error())
 					return
 				}
 				cfg = cfg2
@@ -436,7 +437,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				core.ResetMihomoAPI()
 				reloadRps()
 				refreshCards()
-				showModal(kit.T("rules.provider.refresh_success"), kit.Tf("rules.provider.refreshed", map[string]any{"Name": name}))
+				showSuccess(kit.T("rules.provider.refresh_success"), kit.Tf("rules.provider.refreshed", map[string]any{"Name": name}))
 			})
 		}()
 	}
@@ -450,13 +451,13 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			client, err := core.GetIPCClient()
 			if err != nil {
 				appDo(app, func() {
-					showModal(kit.T("rules.provider.delete_failed"), err.Error())
+					showError(kit.T("rules.provider.delete_failed"), err.Error())
 				})
 				return
 			}
 			if err := client.IPCDeleteRuleProvider(name); err != nil {
 				appDo(app, func() {
-					showModal(kit.T("rules.provider.delete_failed"), err.Error())
+					showError(kit.T("rules.provider.delete_failed"), err.Error())
 				})
 				return
 			}
@@ -552,14 +553,14 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 							})
 							if err != nil {
 								appDo(app, func() {
-									showModal(kit.T("rules.save_failed"), err.Error())
+									showError(kit.T("rules.save_failed"), err.Error())
 								})
 								return
 							}
 							appDo(app, func() {
 								reloadRps()
 								refreshCards()
-								showModal(kit.T("rules.provider.update_success"), kit.Tf("rules.provider.policy_set", map[string]any{"Policy": buttonLabel}))
+								showSuccess(kit.T("rules.provider.update_success"), kit.Tf("rules.provider.policy_set", map[string]any{"Policy": buttonLabel}))
 							})
 						}()
 					})
@@ -610,11 +611,11 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 	importBtn.SetSelectedFunc(func() {
 		url := strings.TrimSpace(urlInput.GetText())
 		if url == "" {
-			showModal(kit.T("rules.provider.import_failed"), kit.T("rules.provider.url_required"))
+			showError(kit.T("rules.provider.import_failed"), kit.T("rules.provider.url_required"))
 			return
 		}
 		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-			showModal(kit.T("rules.provider.import_failed"), kit.T("rules.provider.url_invalid"))
+			showError(kit.T("rules.provider.import_failed"), kit.T("rules.provider.url_invalid"))
 			return
 		}
 		_, behavior := behaviorDropdown.GetCurrentOption()
@@ -629,7 +630,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			client, err := core.GetIPCClient()
 			if err != nil {
 				appDo(app, func() {
-					showModal(kit.T("rules.provider.import_failed"), err.Error())
+					showError(kit.T("rules.provider.import_failed"), err.Error())
 				})
 				return
 			}
@@ -640,7 +641,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			}
 			if err := client.IPCImportRuleProvider(req); err != nil {
 				appDo(app, func() {
-					showModal(kit.T("rules.provider.import_failed"), err.Error())
+					showError(kit.T("rules.provider.import_failed"), err.Error())
 				})
 				return
 			}
@@ -656,7 +657,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				// 新导入的规则订阅在末尾：焦点与视口一起带过去。
 				state.focusLast(ruleProviderKeys(ruleProviders), visibleRows)
 				refreshCards()
-				showModal(kit.T("rules.provider.import_success"), kit.Tf("rules.provider.imported", map[string]any{"Name": ruleProviders[len(ruleProviders)-1].Name}))
+				showSuccess(kit.T("rules.provider.import_success"), kit.Tf("rules.provider.imported", map[string]any{"Name": ruleProviders[len(ruleProviders)-1].Name}))
 			})
 		}()
 	})
@@ -870,6 +871,9 @@ func composeCustomRule(kind, content, policy string, noResolve bool) (string, er
 
 // newCustomRulesPage manages custom rules on either side of built-in rules.
 func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primitive {
+	showError := func(title, message string) {
+		widget.ShowNoticeWithLevel(widget.ToastLevelError, app, pages, title, message)
+	}
 	input := tview.NewInputField().SetPlaceholder(customRuleTypes[0].placeholder)
 	input.SetBorder(true).SetTitle(kit.T("rules.custom.content"))
 	ruleType := tview.NewDropDown().SetOptions(customRuleTypeLabels(), nil).SetCurrentOption(0)
@@ -902,7 +906,7 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 			_, err := core.MutateServerConfig(change)
 			appDo(app, func() {
 				if err != nil {
-					widget.ShowAlertModal(app, pages, kit.T("rules.save_failed"), err.Error())
+					showError(kit.T("rules.save_failed"), err.Error())
 					return
 				}
 				refresh()
@@ -961,7 +965,7 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 		_, pg := policy.GetCurrentOption()
 		rule, err := composeCustomRule(kind, input.GetText(), pg, noResolve.IsChecked())
 		if err != nil {
-			widget.ShowAlertModal(app, pages, kit.T("rules.custom.add_failed"), err.Error())
+			showError(kit.T("rules.custom.add_failed"), err.Error())
 			return
 		}
 		pos, _ := position.GetCurrentOption()
@@ -990,6 +994,9 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 // newBuiltInRulesPage exposes enabled state, priority and editable built-in settings.
 // Flex itself is not scrollable, so cards are explicitly paginated to keep every rule reachable.
 func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primitive {
+	showError := func(title, message string) {
+		widget.ShowNoticeWithLevel(widget.ToastLevelError, app, pages, title, message)
+	}
 	// 视图状态：连续滚动 + 按标识记录的焦点（与订阅页同一套模型）。
 	state := &listViewState{}
 	visibleRows := 3 // 可视区能放下的卡片行数，由绘制函数按终端高度修正
@@ -1027,7 +1034,7 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			_, err := core.MutateServerConfig(change)
 			appDo(app, func() {
 				if err != nil {
-					widget.ShowAlertModal(app, pages, kit.T("rules.save_failed"), err.Error())
+					showError(kit.T("rules.save_failed"), err.Error())
 					return
 				}
 				refresh()
@@ -1280,6 +1287,9 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 }
 
 func showBuiltInRuleEditor(app *tview.Application, pages *tview.Pages, entry core.BuiltInRule, done func(core.BuiltInRule)) {
+	showError := func(title, message string) {
+		widget.ShowNoticeWithLevel(widget.ToastLevelError, app, pages, title, message)
+	}
 	widget.ShowOverlay(app, pages, "builtin_editor", kit.T("rules.builtin.editor_title"), func(close func()) (tview.Primitive, tview.Primitive) {
 		form := widget.NewForm()
 		content := tview.NewInputField().SetLabel(kit.T("rules.builtin.rule") + " ").SetText(entry.Rule)
@@ -1297,7 +1307,7 @@ func showBuiltInRuleEditor(app *tview.Application, pages *tview.Pages, entry cor
 		form.AddButton(kit.T("common.save"), func() {
 			entry.Rule, entry.URL, entry.Behavior, entry.Format, entry.ProxyGroup = content.GetText(), url.GetText(), behavior.GetText(), format.GetText(), group.GetText()
 			if _, err := fmt.Sscanf(interval.GetText(), "%d", &entry.Interval); entry.Kind == core.BuiltInRuleProvider && err != nil {
-				widget.ShowAlertModal(app, pages, kit.T("rules.builtin.invalid_input"), kit.T("rules.builtin.interval_positive"))
+				showError(kit.T("rules.builtin.invalid_input"), kit.T("rules.builtin.interval_positive"))
 				return
 			}
 			close()

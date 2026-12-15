@@ -38,6 +38,18 @@ func SanitizeDisplayText(text string) string {
 	return tview.Escape(cleaned)
 }
 
+// CleanDisplayText 只做宽度归一化，**不做 tview 标签转义**。
+//
+// 给自绘控件（如提示条、按钮）使用：它们逐字符写屏幕，不经过 tview 的
+// 标签解析器，若提前调用 tview.Escape，`[` 会变成 `[[]` 并原样画出来。
+// 需要走 tview 文本渲染的场合仍用 SanitizeDisplayText。
+func CleanDisplayText(text string) string {
+	if text == "" {
+		return ""
+	}
+	return collapseAmbiguousClusters(text)
+}
+
 // collapseAmbiguousClusters 归一化宽度不确定的字符簇（不含标签转义）。
 func collapseAmbiguousClusters(text string) string {
 	if !needsClusterNormalization(text) {

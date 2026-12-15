@@ -97,16 +97,21 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 	pages := tview.NewPages()
 	pages.Focus(func(p tview.Primitive) { app.SetFocus(p) })
 
-	// 弹窗显示
-	showModal := func(title, message string) {
-		modal := widget.NewModal().
-			SetText(fmt.Sprintf("%s\n\n%s", title, message)).
-			AddButtons([]string{kit.T("common.confirm")}).
-			SetDoneFunc(func(buttonIndex int, buttonLabel string) {
-				pages.HidePage("modal")
-				pages.RemovePage("modal")
-			})
-		pages.AddPage("modal", modal, true, true)
+	// 结果提示：短文案走右下角提示条（不打断操作），长文案仍是弹窗。
+	//
+	// 订阅操作的结果（刷新成功/失败、导入成功）此前一律弹窗，用户每刷一次
+	// 都要按一次确认，连续操作时非常烦人。需要用户选择的场景（删除确认）
+	// 仍用 ShowConfirmModal，不走这里。
+	showNotice := func(level widget.ToastLevel, title, message string) {
+		widget.ShowNoticeWithLevel(level, app, pages, title, message)
+	}
+	// showError 用于失败提示：错误链可能很长，由 ShowNoticeWithLevel 决定
+	// 是提示条还是弹窗。
+	showError := func(title, message string) {
+		showNotice(widget.ToastLevelError, title, message)
+	}
+	showSuccess := func(title, message string) {
+		showNotice(widget.ToastLevelSuccess, title, message)
 	}
 
 	// 视图状态：连续滚动 + 按标识记录的焦点（见 subscription_state.go）。
@@ -194,17 +199,17 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			defer busy.End()
 			client, err := core.GetIPCClient()
 			if err != nil {
-				appDo(app, func() { showModal(kit.T("subscription.refresh_failed"), err.Error()) })
+				appDo(app, func() { showError(kit.T("subscription.refresh_failed"), err.Error()) })
 				return
 			}
 			if err := client.IPCRefreshSubscription(identifier); err != nil {
-				appDo(app, func() { showModal(kit.T("subscription.refresh_failed"), err.Error()) })
+				appDo(app, func() { showError(kit.T("subscription.refresh_failed"), err.Error()) })
 				return
 			}
 			cfg2, err := client.IPCGetConfig()
 			appDo(app, func() {
 				if err != nil {
-					showModal(kit.T("subscription.refresh_sync_failed"), err.Error())
+					showError(kit.T("subscription.refresh_sync_failed"), err.Error())
 					return
 				}
 				cfg = cfg2
@@ -212,7 +217,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 				core.ResetMihomoAPI()
 				reloadSubs()
 				refreshCards()
-				showModal(kit.T("subscription.refresh_success"), kit.Tf("subscription.refreshed_name", map[string]any{"Name": name}))
+				showSuccess(kit.T("subscription.refresh_success"), kit.Tf("subscription.refreshed_name", map[string]any{"Name": name}))
 			})
 		}()
 	}
@@ -234,13 +239,13 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			client, err := core.GetIPCClient()
 			if err != nil {
 				appDo(app, func() {
-					showModal(kit.T("subscription.delete_failed"), err.Error())
+					showError(kit.T("subscription.delete_failed"), err.Error())
 				})
 				return
 			}
 			if err := client.IPCDeleteSubscription(identifier); err != nil {
 				appDo(app, func() {
-					showModal(kit.T("subscription.delete_failed"), err.Error())
+					showError(kit.T("subscription.delete_failed"), err.Error())
 				})
 				return
 			}
@@ -254,6 +259,9 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 				reloadSubs()
 				state.normalize(subKeys(subscriptions))
 				refreshCards()
+				// 删除是不可逆操作：必须明确告知结果，否则卡片消失后
+				// 用户无法分辨"已删除"与"界面崩了/刷新失败"。
+				showSuccess(kit.T("subscription.delete_success"), name)
 			})
 		}()
 	}
@@ -292,11 +300,11 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			save.SetSelectedFunc(func() {
 				name, rawURL := strings.TrimSpace(nameField.GetText()), strings.TrimSpace(urlField.GetText())
 				if name == "" {
-					showModal(kit.T("subscription.save_failed"), kit.T("subscription.name_required"))
+					showError(kit.T("subscription.save_failed"), kit.T("subscription.name_required"))
 					return
 				}
 				if isRemote && (!strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://")) {
-					showModal(kit.T("subscription.save_failed"), kit.T("subscription.remote_url_invalid"))
+					showError(kit.T("subscription.save_failed"), kit.T("subscription.remote_url_invalid"))
 					return
 				}
 				strategyIndex, _ := strategyField.GetCurrentOption()
@@ -307,13 +315,13 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 						err = client.IPCUpdateSubscription(sub.ID, core.SubscriptionUpdateRequest{Name: name, URL: rawURL, UseLocalProxy: strategy == core.SubscriptionFetchLocalMihomo, FetchProxyStrategy: strategy, UserAgent: strings.TrimSpace(userAgentField.GetText())})
 					}
 					if err != nil {
-						appDo(app, func() { showModal(kit.T("subscription.save_failed"), err.Error()); app.SetFocus(nameField) })
+						appDo(app, func() { showError(kit.T("subscription.save_failed"), err.Error()); app.SetFocus(nameField) })
 						return
 					}
 					fresh, err := client.IPCGetConfig()
 					appDo(app, func() {
 						if err != nil {
-							showModal(kit.T("subscription.save_sync_failed"), err.Error())
+							showError(kit.T("subscription.save_sync_failed"), err.Error())
 							return
 						}
 						cfg = fresh
@@ -322,7 +330,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 						reloadSubs()
 						refreshCards()
 						close()
-						showModal(kit.T("subscription.save_success"), kit.T("subscription.save_success_message"))
+						showSuccess(kit.T("subscription.save_success"), kit.T("subscription.save_success_message"))
 					})
 				}()
 			})
@@ -394,7 +402,11 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			// 删除按钮
 			deleteBtn := widget.NewButton(kit.T("subscription.delete_button"))
 			deleteBtn.SetSelectedFunc(func() {
-				deleteSub(idx)
+				// 删除会连同缓存正文一起丢失，且没有撤销入口：必须确认。
+				// 这类"需要用户决策"的场景不能换成提示条。
+				widget.ShowConfirmModal(app, pages, kit.T("subscription.confirm_delete"), kit.SanitizeDisplayText(sub.Name), func() {
+					deleteSub(idx)
+				})
 			})
 
 			// 按钮区：编辑 + 刷新 + 删除（按钮之间留 1 行空隙）
@@ -501,7 +513,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 
 		// URL 格式校验
 		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-			showModal(kit.T("subscription.import_failed"), kit.T("subscription.import_url_invalid"))
+			showError(kit.T("subscription.import_failed"), kit.T("subscription.import_url_invalid"))
 			return
 		}
 		importBtn.SetBusy(true)
@@ -513,13 +525,13 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			client, err := core.GetIPCClient()
 			if err != nil {
 				appDo(app, func() {
-					showModal(kit.T("subscription.import_failed"), err.Error())
+					showError(kit.T("subscription.import_failed"), err.Error())
 				})
 				return
 			}
 			if err := client.IPCImportSubscription(url); err != nil {
 				appDo(app, func() {
-					showModal(kit.T("subscription.import_failed"), err.Error())
+					showError(kit.T("subscription.import_failed"), err.Error())
 				})
 				return
 			}
@@ -538,9 +550,9 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 				state.focusLast(subKeys(subscriptions), visibleRows)
 				refreshCards()
 				if len(subscriptions) > 0 {
-					showModal(kit.T("subscription.import_success"), kit.Tf("subscription.import_success_name", map[string]any{"Name": subscriptions[len(subscriptions)-1].Name}))
+					showSuccess(kit.T("subscription.import_success"), kit.Tf("subscription.import_success_name", map[string]any{"Name": subscriptions[len(subscriptions)-1].Name}))
 				} else {
-					showModal(kit.T("subscription.import_success"), kit.T("subscription.import_success_generic"))
+					showSuccess(kit.T("subscription.import_success"), kit.T("subscription.import_success_generic"))
 				}
 			})
 		}()
@@ -580,18 +592,18 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 				if selected == 1 {
 					path := strings.TrimSpace(pathField.GetText())
 					if path == "" {
-						showModal(kit.T("subscription.import_failed"), kit.T("subscription.local_file_required"))
+						showError(kit.T("subscription.import_failed"), kit.T("subscription.local_file_required"))
 						return
 					}
 					data, err := os.ReadFile(path)
 					if err != nil {
-						showModal(kit.T("subscription.read_file_failed"), err.Error())
+						showError(kit.T("subscription.read_file_failed"), err.Error())
 						return
 					}
 					content, source, sourceType = string(data), path, core.SubscriptionSourceFile
 				}
 				if content == "" {
-					showModal(kit.T("subscription.import_failed"), kit.T("subscription.content_required"))
+					showError(kit.T("subscription.import_failed"), kit.T("subscription.content_required"))
 					return
 				}
 				submitting = true
@@ -603,7 +615,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 					if err != nil {
 						appDo(app, func() {
 							submitting = false
-							showModal(kit.T("subscription.import_failed"), err.Error())
+							showError(kit.T("subscription.import_failed"), err.Error())
 							app.SetFocus(contentField)
 						})
 						return
@@ -612,7 +624,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 					appDo(app, func() {
 						submitting = false
 						if syncErr != nil {
-							showModal(kit.T("subscription.import_sync_failed"), syncErr.Error())
+							showError(kit.T("subscription.import_sync_failed"), syncErr.Error())
 							app.SetFocus(contentField)
 							return
 						}
@@ -622,7 +634,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 						reloadSubs()
 						refreshCards()
 						close()
-						showModal(kit.T("subscription.import_success"), kit.T("subscription.content_import_success"))
+						showSuccess(kit.T("subscription.import_success"), kit.T("subscription.content_import_success"))
 					})
 				}()
 			})
@@ -637,12 +649,12 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			client, err := core.GetIPCClient()
 			if err != nil {
 				appDo(app, func() {
-					showModal(kit.T("subscription.create_failed"), err.Error())
+					showError(kit.T("subscription.create_failed"), err.Error())
 				})
 				return
 			}
 			if err := client.IPCImportSubscriptionWithRequest(core.SubscriptionImportRequest{Name: kit.T("subscription.new_default_name"), Manual: true}); err != nil {
-				appDo(app, func() { showModal(kit.T("subscription.create_failed"), err.Error()) })
+				appDo(app, func() { showError(kit.T("subscription.create_failed"), err.Error()) })
 				return
 			}
 			cfg2, _ := client.IPCGetConfig()

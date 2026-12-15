@@ -168,16 +168,13 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 	settingsPages := tview.NewPages()
 	settingsPages.Focus(func(p tview.Primitive) { app.SetFocus(p) })
 
-	// 弹窗显示（提前定义供表单保存回调使用）
-	showModal := func(title, message string) {
-		modal := widget.NewModal().
-			SetText(fmt.Sprintf("%s\n\n%s", title, message)).
-			AddButtons([]string{kit.T("common.confirm")}).
-			SetDoneFunc(func(buttonIndex int, buttonLabel string) {
-				settingsPages.HidePage("modal")
-				settingsPages.RemovePage("modal")
-			})
-		settingsPages.AddPage("modal", modal, true, true)
+	// 结果提示：短文案走提示条，长文案（错误链）仍是弹窗。
+	//
+	// 设置页的操作大多是"改一项立刻保存"，每次成功都弹窗会打断连续调整，
+	// 所以保存成功不提示；失败则必须立刻可见——用 error 级别提示条，
+	// 用户在改下一项之前就能看到上一项没保存成功。
+	showError := func(title, message string) {
+		widget.ShowNoticeWithLevel(widget.ToastLevelError, app, settingsPages, title, message)
 	}
 
 	cfg := core.GlobalConfig()
@@ -215,7 +212,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 					if revert != nil {
 						revert()
 					}
-					showModal(kit.T("settings.save_failed"), fmt.Sprintf("%s: %v", fieldName, err))
+					showError(kit.T("settings.save_failed"), fmt.Sprintf("%s: %v", fieldName, err))
 				})
 				return
 			}
@@ -290,7 +287,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 				}
 				if err := fieldBinding.apply(g, text); err != nil {
 					inputField.SetText(fieldBinding.current(core.GlobalConfig()))
-					showModal(kit.T("settings.invalid_input"), fmt.Sprintf("%s: %v", inputField.GetLabel(), err))
+					showError(kit.T("settings.invalid_input"), fmt.Sprintf("%s: %v", inputField.GetLabel(), err))
 					return
 				}
 				doSave(item.id,
@@ -430,7 +427,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 			if dd := findDropDown(systemForm, "ui.language"); dd != nil {
 				silentSet(func() { dd.SetCurrentOption(languagePreferenceIndex()) })
 			}
-			showModal(kit.T("settings.language.save_failed"), err.Error())
+			showError(kit.T("settings.language.save_failed"), err.Error())
 			return
 		}
 		widget.ShowAlertModal(app, settingsPages, kit.T("settings.language"), kit.T("settings.language.restart"))
@@ -687,7 +684,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 					})
 					appDo(app, func() {
 						if err != nil {
-							showModal(kit.T("settings.save_failed"), err.Error())
+							showError(kit.T("settings.save_failed"), err.Error())
 							return
 						}
 						if resp != nil && !resp.Applied {
@@ -732,17 +729,17 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 			doAdd := func() {
 				raw := strings.TrimSpace(input.GetText())
 				if raw == "" {
-					showModal(kit.T("settings.add_failed"), kit.T("settings.address_required"))
+					showError(kit.T("settings.add_failed"), kit.T("settings.address_required"))
 					return
 				}
 				entries := core.ParseExcludeAddresses(raw)
 				if len(entries) == 0 {
-					showModal(kit.T("settings.add_failed"), kit.T("settings.address_invalid"))
+					showError(kit.T("settings.add_failed"), kit.T("settings.address_invalid"))
 					return
 				}
 				for _, entry := range entries {
 					if !core.IsValidExcludeAddress(entry) {
-						showModal(kit.T("settings.add_failed"), fmt.Sprintf(kit.T("settings.address_format")+": %s", entry))
+						showError(kit.T("settings.add_failed"), fmt.Sprintf(kit.T("settings.address_format")+": %s", entry))
 						return
 					}
 				}
@@ -816,7 +813,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 					})
 					appDo(app, func() {
 						if err != nil {
-							showModal(kit.T("settings.save_failed"), err.Error())
+							showError(kit.T("settings.save_failed"), err.Error())
 							return
 						}
 						if resp != nil && !resp.Applied {
@@ -861,17 +858,17 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 			doAdd := func() {
 				raw := strings.TrimSpace(input.GetText())
 				if raw == "" {
-					showModal(kit.T("settings.add_failed"), kit.T("settings.domain_required"))
+					showError(kit.T("settings.add_failed"), kit.T("settings.domain_required"))
 					return
 				}
 				entries := core.ParseExcludeAddresses(raw) // 复用同一分隔规则（换行/逗号/分号）
 				if len(entries) == 0 {
-					showModal(kit.T("settings.add_failed"), kit.T("settings.domain_invalid"))
+					showError(kit.T("settings.add_failed"), kit.T("settings.domain_invalid"))
 					return
 				}
 				for _, entry := range entries {
 					if !core.IsValidFakeIPFilterEntry(entry) {
-						showModal(kit.T("settings.add_failed"), fmt.Sprintf(kit.T("settings.domain_format")+": %s", entry))
+						showError(kit.T("settings.add_failed"), fmt.Sprintf(kit.T("settings.domain_format")+": %s", entry))
 						return
 					}
 				}
