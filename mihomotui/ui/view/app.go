@@ -22,7 +22,13 @@ var embeddedDaemonStarted bool
 func Run(standalone bool) error {
 	// 主题必须在任何 tview 组件创建之前应用：tview.Styles 只在
 	// NewBox/NewButton/... 的构造函数里被读取，晚了就会留下一半默认色的控件。
+	//
+	// 先按真彩色装上，再探测终端实际色深：NewScreen 只解析 terminfo，
+	// 不碰终端（Init 才操作），所以可以在这里安全地提前探测。
+	// 8/16 色终端（典型是 Web 终端，TERM=xterm 只有 8 色）必须换成 ANSI
+	// 调色板，否则十六进制色会被压成同一个 black，边框与背景无法区分。
 	kit.ApplyTheme()
+	applyDetectedColorDepth()
 	if err := ensureDaemon(standalone); err != nil {
 		fmt.Fprintf(os.Stderr, "%s\n", i18n.Tf("startup.connect_error", map[string]any{"Error": err.Error()}))
 		os.Exit(1)
@@ -45,9 +51,13 @@ func Run(standalone bool) error {
 	// （关了就没有任何悬停事件）。性能靠下面的节流解决：
 	// 移动事件只更新状态，重绘由 60ms 窗口合并，不再逐事件整屏重画。
 	app := tview.NewApplication().EnableMouse(true).EnablePaste(true)
-	// 按钮的悬停高亮需要一次重绘，而按钮自己拿不到 Application；
+	// 按钮的悬停高亮 / 忙碌转圈需要一次重绘，而按钮自己拿不到 Application；
 	// 这里把重绘入口注入进去（幂等，重复调用只覆盖同一个回调）。
-	widget.SetRedrawRequest(func() { app.QueueUpdateDraw(func() {}) })
+	//
+	// 必须走 appDo 而不是 app.QueueUpdateDraw：SetBusy 在点击回调（事件
+	// 循环内）里就会触发重绘，而 QueueUpdateDraw 会阻塞等待事件循环——
+	// 也就是等自己，界面会永久卡死（见 ui_queue.go）。
+	widget.SetRedrawRequest(func() { appDo(app, func() {}) })
 	// 指针从一个布局区域直接移到另一个区域时，原容器收不到后续移动事件，
 	// 悬停高亮会留在原地。应用层拦截一次移动做兜底清理。
 	widget.InstallHoverTracking(app)
@@ -162,7 +172,7 @@ func newMainLayout(app *tview.Application) tview.Primitive {
 	navList.SetBorder(true).SetTitle(" " + i18n.T("nav.menu") + " ").SetTitleAlign(tview.AlignCenter)
 	// 导航选中项默认是"亮白底 + 深色字"，在深色界面上是一条刺眼的白条。
 	// 改成与按钮焦点态同源的强调色填充，保持全界面统一。
-	navList.SetSelectedStyle(tcell.StyleDefault.Background(kit.ColorAccent).Foreground(kit.ColorSurface))
+	navList.SetSelectedStyle(tcell.StyleDefault.Background(kit.ColorAccent).Foreground(kit.OnColor(kit.ColorAccent)))
 	navList.SetSelectedFocusOnly(false)
 	navList.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if event.Key() == tcell.KeyTab {

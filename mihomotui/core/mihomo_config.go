@@ -521,6 +521,31 @@ func (c *Config) defaultProxyGroup() string {
 	return "Auto"
 }
 
+// EffectiveProxyGroup 返回当前配置下真正承载流量的策略组名：
+//   - rule 模式：MATCH 兜底规则指向的默认策略（DefaultProxyGroup）；
+//   - global 模式：mihomo 内置的 GLOBAL 组；
+//   - direct 模式：不经过任何策略组，返回空串。
+//
+// 默认策略被设成 DIRECT/REJECT 时同样返回空串：那是"直接连/直接拒"，
+// 不是策略组，没有哪个组的节点列表能代表它。
+//
+// 代理页用它决定默认展示哪个组。不能把「服务端返回的第一个组」当默认值：
+// GetProxyGroups 按组名字母序排序，Auto 恒在首位，与实际生效的组无关。
+func (c *Config) EffectiveProxyGroup() string {
+	switch c.ProxyMode {
+	case "global":
+		return "GLOBAL"
+	case "direct":
+		return ""
+	}
+	name := c.defaultProxyGroup()
+	switch strings.ToUpper(name) {
+	case "DIRECT", "REJECT":
+		return ""
+	}
+	return name
+}
+
 // buildRuleConfig 构建规则相关配置（rule-providers、rules）。
 // 规则顺序由配置持久化，避免 map 遍历导致规则优先级随机变化。
 func (c *Config) buildRuleConfig() (map[string]ruleProviderYAML, []string, error) {

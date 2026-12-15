@@ -42,6 +42,14 @@ type Button struct {
 	hovered bool
 	// pressed 左键按下未松开，只用于即时反馈。
 	pressed bool
+	// busy 表示这个按钮触发的操作正在执行：文字前会画一个转圈指示器，
+	// 且不再接受新的点击（避免重复提交）。
+	//
+	// 用按钮自身的忙碌态而不是页面级状态栏，是因为用户点的是这个按钮，
+	// 反馈就该出现在按下的地方；一屏有多个按钮时也不会互相串。
+	busyMu          sync.Mutex
+	busy            bool
+	cancelAnimation func()
 
 	selectedFn func()
 	exit       func(tcell.Key)
@@ -106,6 +114,10 @@ func (b *Button) padding() int {
 
 // MinWidth 返回胶囊所需的最小列数（文字 + 左右内边距）。
 // 容器用固定宽度布局时应该用它算宽度，而不是硬编码数字。
+//
+// 忙碌指示器画在胶囊的左侧内边距里（见 drawChip），不额外占列，
+// 因此这里的宽度在整个生命周期内保持稳定——按钮不会在忙碌态出现时变宽、
+// 把同一行的其它按钮挤动一格。
 func (b *Button) MinWidth() int {
 	return uniseg.StringWidth(b.text) + 2*b.padding()
 }
@@ -139,6 +151,69 @@ func (b *Button) GetDisabled() bool { return b.disabled }
 // IsDisabled 是 GetDisabled 的别名（与 tview.Button 兼容）。
 func (b *Button) IsDisabled() bool { return b.disabled }
 
+// SetBusy 设置"操作进行中"外观。
+//
+// 忙碌时按钮文字前会出现一个转圈指示器，并在胶囊配色上保持"进行中"的
+// 强调感；同时不再接受点击，避免用户连点造成重复提交（导入订阅、刷新
+// 版本列表这类操作重复触发会真的发两次请求）。
+//
+// on/off 都必须在 UI goroutine 里调用（通常是在回调开头 / QueueUpdateDraw
+// 里），组件内部只存状态，不自己起 goroutine。
+func (b *Button) SetBusy(busy bool) *Button {
+	b.busyMu.Lock()
+	if b.busy == busy {
+		b.busyMu.Unlock()
+		return b
+	}
+	b.busy = busy
+	var cancel func()
+	if busy {
+		b.pressed = false
+		cancel = startAnimation()
+		b.cancelAnimation = cancel
+	} else {
+		cancel = b.cancelAnimation
+		b.cancelAnimation = nil
+	}
+	b.busyMu.Unlock()
+
+	if !busy && cancel != nil {
+		cancel()
+	}
+	// 组件状态已更新，必须触发一次重绘才能看到转圈开始/停止。
+	// 若当前不在 UI goroutine 里，requestButtonRedraw 会经 QueueUpdateDraw
+	// 回到事件循环，因此这里对 SetBusy 的调用者没有线程限制。
+	requestButtonRedraw()
+	return b
+}
+
+// GetBusy 返回是否处于忙碌态。
+func (b *Button) GetBusy() bool {
+	b.busyMu.Lock()
+	defer b.busyMu.Unlock()
+	return b.busy
+}
+
+// BusyFunc 把一次异步操作用忙碌态包起来，供按钮回调直接使用。
+//
+// 用法：
+//
+//	btn.SetSelectedFunc(func() { widget.BusyFunc(btn, work) })
+//
+// 调用前若按钮已在忙碌，直接返回——这是防连点的第一道闸（第二道在
+// Activate 里）。work 在 goroutine 里执行，结束后无论成功失败都会收起
+// 忙碌态；work 内部负责把 UI 更新经 QueueUpdateDraw 送回来。
+func BusyFunc(b *Button, work func()) {
+	if b == nil || work == nil || b.GetBusy() {
+		return
+	}
+	b.SetBusy(true)
+	go func() {
+		defer b.SetBusy(false)
+		work()
+	}()
+}
+
 // SetSelected 设置"选中"外观，用于 Tab 栏。
 func (b *Button) SetSelected(selected bool) *Button {
 	b.selected = selected
@@ -157,7 +232,7 @@ func (b *Button) SetFill(fill bool) *Button {
 
 // Activate 触发一次点击回调（供测试与快捷键复用）。
 func (b *Button) Activate() {
-	if b.disabled || b.selectedFn == nil {
+	if b.disabled || b.selectedFn == nil || b.GetBusy() {
 		return
 	}
 	b.selectedFn()
@@ -172,9 +247,12 @@ func (b *Button) colors() buttonColors {
 	case b.disabled:
 		return buttonColors{bg: kit.ColorSurface, fg: kit.ColorMuted}
 	case b.pressed:
-		return buttonColors{bg: kit.ColorAccentAlt, fg: kit.ColorSurface, bold: true}
+		return buttonColors{bg: kit.ColorAccentAlt, fg: kit.OnColor(kit.ColorAccentAlt), bold: true}
 	case b.HasFocus():
-		return buttonColors{bg: kit.ColorAccent, fg: kit.ColorSurface, bold: true}
+		return buttonColors{bg: kit.ColorAccent, fg: kit.OnColor(kit.ColorAccent), bold: true}
+	case b.GetBusy():
+		// 忙碌但已失焦：用略亮的底 + 强调色文字，表达"还在跑，别走"。
+		return buttonColors{bg: kit.ColorSurfaceAlt, fg: kit.ColorAccent, bold: true}
 	case b.selected:
 		return buttonColors{bg: kit.ColorSelection, fg: kit.ColorAccent, bold: true}
 	case b.isHovered():
@@ -223,6 +301,21 @@ func (b *Button) drawChip(screen tcell.Screen, x, y, width int) {
 	// 左右内边距由 padding 决定：单字符按钮只用 1 格，避免在紧凑布局里
 	// 占掉本来属于相邻信息的列。
 	inner := max(width-2*b.padding(), 1)
+
+	if b.GetBusy() {
+		// 忙碌指示器占用左侧内边距的第一格：按钮宽度不变，文字位置也不变，
+		// 只是把空白换成转圈。用户点击后视线正好落在那里，不会 misses。
+		if left := b.padding(); left > 0 && x+left < x+width {
+			glyph := spinnerFrames[currentFrameIndex()]
+			// 强调色底（焦点/按下）上必须换成对比色，否则转圈糊在背景里看不见。
+			spinnerFG := kit.ColorAccent
+			if c.bg == kit.ColorAccent || c.bg == kit.ColorAccentAlt {
+				spinnerFG = kit.OnColor(c.bg)
+			}
+			spinnerStyle := style.Foreground(spinnerFG).Bold(true)
+			screen.SetContent(x+left-1, y, glyph, nil, spinnerStyle)
+		}
+	}
 	drawCentered(screen, kit.TruncateDisplay(b.text, inner), x, y, width, style)
 }
 
@@ -317,6 +410,11 @@ func (b *Button) MouseHandler() func(action tview.MouseAction, event *tcell.Even
 // 重绘请求：按钮自己拿不到 *tview.Application（由 view 层创建），
 // 悬停又必须触发一次绘制，所以由应用启动时注入一个"请求重绘"回调。
 // 未注入时（测试、非 GUI 场景）静默跳过。
+//
+// 注入的回调**必须非阻塞**：它会在事件循环内部被调用（按钮点击回调里
+// SetBusy → 重绘请求），而 tview 的 QueueUpdateDraw 会阻塞等待事件循环
+// 执行——从事件循环里调用它就是自己等自己，界面永久卡死。
+// 见 view.run 里注入的 uiQueue。
 var (
 	buttonRedrawMu sync.Mutex
 	buttonRedraw   func()
@@ -468,12 +566,12 @@ func InstallHoverTracking(app *tview.Application) {
 // 只能把三种状态的样式调成与 Button 一致，避免两套观感并存。
 func StyleForm(form *tview.Form) {
 	form.SetButtonStyle(tcell.StyleDefault.Background(kit.ColorSurfaceAlt).Foreground(kit.ColorTextDim))
-	form.SetButtonActivatedStyle(tcell.StyleDefault.Background(kit.ColorAccent).Foreground(kit.ColorSurface).Bold(true))
+	form.SetButtonActivatedStyle(tcell.StyleDefault.Background(kit.ColorAccent).Foreground(kit.OnColor(kit.ColorAccent)).Bold(true))
 	form.SetButtonDisabledStyle(tcell.StyleDefault.Background(kit.ColorSurface).Foreground(kit.ColorMuted))
 }
 
 // StyleModal 把 tview.Modal 的按钮配色对齐到自定义按钮。
 func StyleModal(modal *tview.Modal) {
 	modal.SetButtonStyle(tcell.StyleDefault.Background(kit.ColorSurfaceAlt).Foreground(kit.ColorTextDim))
-	modal.SetButtonActivatedStyle(tcell.StyleDefault.Background(kit.ColorAccent).Foreground(kit.ColorSurface).Bold(true))
+	modal.SetButtonActivatedStyle(tcell.StyleDefault.Background(kit.ColorAccent).Foreground(kit.OnColor(kit.ColorAccent)).Bold(true))
 }

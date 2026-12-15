@@ -228,6 +228,9 @@ subscription.content_button: " File/Paste "
 subscription.new_button: " New "
 subscription.new_default_name: New subscription
 subscription.refresh_failed: Refresh failed
+subscription.busy_refreshing: "Refreshing subscription {{.Name}}…"
+subscription.busy_importing: "Importing subscription…"
+subscription.busy_deleting: "Deleting subscription {{.Name}}…"
 subscription.refresh_sync_failed: Refreshed, but synchronization failed
 subscription.refresh_success: Refresh successful
 subscription.refreshed_name: "Refreshed subscription: {{.Name}}"
@@ -263,9 +266,9 @@ subscription.pool_merge_suffix: " [gray](Merged)[-]"
 subscription.pool_disabled_suffix: " [gray](Pool disabled)[-]"
 subscription.pool_unassigned: "[yellow]Unassigned (not running; add it on the Subscription pools page)[-]"
 subscription.card_info: "[blue::b] %s[-:-:-]    %s\n Source: %s    Updated: %s    %s\n [%s]%s[-]  %s    Subscription pools: %s"
-subscription.edit_button: " ✎ Edit "
-subscription.refresh_button: " ↻ Refresh "
-subscription.delete_button: " ✕ Delete "
+subscription.edit_button: "✎ Edit"
+subscription.refresh_button: "↻ Refresh"
+subscription.delete_button: "✕ Delete"
 subscription.empty: "\nNo subscriptions yet. Import or create one."
 subscription.import_failed: Import failed
 subscription.import_url_invalid: Enter a subscription URL starting with http:// or https://
@@ -285,7 +288,7 @@ subscription.content_required: Paste subscription content
 subscription.import_sync_failed: Imported, but synchronization failed
 subscription.content_import_success: Subscription content cached. This subscription is currently unassigned. Add it to a pool on the Subscription pools page before it can run.
 subscription.create_failed: Create failed
-subscription.page_status: " Total: %d  Per page: %d "
+subscription.scroll_status: " %d-%d of %d subs "
 pools.runtime_config_generation_failed: Unable to generate a new runtime configuration
 pools.apply_failure: "Configuration saved, but applying it at runtime failed (stage: {{.Stage}}):\n{{.Reason}}\n\nThe kernel is still running the previous successfully generated configuration. Correct the issue and save again, or check whether the nodes have updated on the Proxies page."
 pools.list_title: Subscription pool list
@@ -338,6 +341,9 @@ pools.card_info: "[yellow::b]%s[-:-:-]  %s\nOperating mode: %s    Active source:
 pools.edit_button: Edit
 pools.refresh_button: Refresh
 pools.refresh_failed: Refresh failed
+pools.busy_loading: "Loading subscription pools…"
+pools.busy_refreshing: "Refreshing pool {{.Name}}…"
+pools.busy_deleting: "Deleting pool {{.Name}}…"
 pools.delete_button: Delete
 pools.delete_failed: Delete failed
 pools.deleted_not_applied: Deleted, but not applied
@@ -379,7 +385,7 @@ rules.provider.url_required: Please enter a rule subscription URL
 rules.provider.url_invalid: Please enter a subscription URL beginning with http:// or https://
 rules.provider.import_success: Import succeeded
 rules.provider.imported: "Successfully imported rule subscription: {{.Name}}"
-rules.provider.pager: "{{.Total}} total, {{.PerPage}} per page"
+rules.scroll_status: " %d-%d of %d rules "
 rules.custom.placeholder.network: tcp or udp
 rules.custom.placeholder.rule_set: Rule subscription name
 rules.custom.error.content_required: Please enter rule content
@@ -396,15 +402,13 @@ rules.custom.pre_rules: Rules before built-ins
 rules.custom.post_rules: Rules after built-ins
 rules.custom.add_failed: Add failed
 rules.builtin.restore_all: Restore all defaults
-rules.builtin.previous: Previous
-rules.builtin.next: Next
 rules.builtin.enabled: Enabled
 rules.builtin.disabled: Disabled
 rules.builtin.toggle: Enable/Disable
 rules.builtin.edit: Edit
 rules.builtin.restore: Restore
 rules.builtin.empty: No built-in rules. Use "Restore all defaults" to initialize them.
-rules.builtin.pager: "Page {{.Current}} / {{.TotalPages}} · {{.Total}} total"
+
 rules.builtin.restore_confirm: This will reset all built-in rules while preserving custom rules.
 rules.builtin.editor_title: Edit built-in rule (Esc to cancel)
 rules.builtin.rule: Rule
@@ -461,6 +465,16 @@ resources.kernel.delete_confirm: "Permanently delete v{{.Version}}? This action 
 resources.delete_failed: "Delete failed: {{.Error}}"
 resources.kernel.deleted: "Deleted v{{.Version}}"
 resources.refresh_failed: "Refresh failed: {{.Error}}"
+resources.kernel.busy_loading_versions: "Reading kernel version list…"
+resources.kernel.busy_refreshing_versions: "Refreshing version list from GitHub…"
+resources.kernel.busy_downloading: "Downloading v{{.Version}}…"
+resources.kernel.busy_activating: "Switching to v{{.Version}}…"
+resources.kernel.busy_deleting: "Deleting v{{.Version}}…"
+resources.kernel.busy_importing: "Scanning manually placed kernel…"
+resources.external.busy_loading: "Reading resource status…"
+resources.external.busy_downloading: "Downloading {{.Name}}…"
+resources.external.busy_saving: "Saving {{.Name}} download URL…"
+resources.external.busy_scanning: "Scanning local {{.Name}} file…"
 resources.kernel.refresh_first: Please refresh the version list first
 resources.kernel.manual_scan_hint: Place the extracted mihomo executable at the specified path, then scan
 resources.external.refresh_status: Refresh status

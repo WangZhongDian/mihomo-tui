@@ -40,6 +40,25 @@ type Subscription struct {
 	FetchProxyStrategy core.SubscriptionFetchProxyStrategy
 }
 
+// subscriptionButtonColumnWidth 返回订阅卡片右侧按钮区的列宽。
+//
+// 三个按钮（编辑/刷新/删除）纵向堆叠，每行一个胶囊。列宽必须按当前语言
+// 下最宽的按钮算：中文「✎ 编辑」比英文「✎ Edit」窄，写死数字在切换语言
+// 或改文案时就会出现截断。
+func subscriptionButtonColumnWidth() int {
+	labels := []string{
+		kit.T("subscription.edit_button"),
+		kit.T("subscription.refresh_button"),
+		kit.T("subscription.delete_button"),
+	}
+	width := 0
+	for _, label := range labels {
+		button := widget.NewButton(label)
+		width = max(width, button.MinWidth())
+	}
+	return width
+}
+
 // NewSubscriptionPage 创建订阅页面
 func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 	cfg := core.GlobalConfig()
@@ -90,10 +109,10 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 		pages.AddPage("modal", modal, true, true)
 	}
 
-	currentPage := 0
-	maxPerPage := 4 // 初始值，会根据终端高度自适应
-	cardHeight := 8 // 每个卡片占用的行数（3行内容 + 3个按钮 + 2个间隔 + 边框）
-	selectedSub := 0
+	// 视图状态：连续滚动 + 按标识记录的焦点（见 subscription_state.go）。
+	state := &listViewState{}
+	visibleRows := 3 // 可视区能放下的卡片行数，由绘制函数按终端高度修正
+	cardHeight := 8  // 每张卡片占用的行数（3 行内容 + 3 个按钮 + 间隔 + 边框）
 
 	// 输入框
 	inputField := tview.NewInputField().
@@ -120,46 +139,44 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 		AddItem(nil, 2, 0, false).
 		AddItem(newBtn, newBtn.MinWidth(), 0, false)
 
-	// 订阅卡片列表容器
+	// 订阅卡片列表容器 + 右侧滚动条（与代理页同一套模型）。
 	listFlex := tview.NewFlex().SetDirection(tview.FlexRow)
 
-	// 分页按钮
-	prevBtn := widget.NewButton("<")
-	nextBtn := widget.NewButton(">")
-	pageInfo := tview.NewTextView().
-		SetTextAlign(tview.AlignCenter).
-		SetDynamicColors(true)
-
-	// 底部状态栏
-	statusBar := tview.NewTextView().
-		SetDynamicColors(true).
-		SetText("")
-
-	bottomBar := tview.NewFlex().
-		AddItem(prevBtn, prevBtn.MinWidth(), 0, false).
-		AddItem(pageInfo, 12, 0, false).
-		AddItem(nextBtn, nextBtn.MinWidth(), 0, false).
-		AddItem(statusBar, 0, 1, false)
-
-	// 计算总页数
-	totalPages := func() int {
-		if len(subscriptions) == 0 {
-			return 1
-		}
-		return (len(subscriptions) + maxPerPage - 1) / maxPerPage
-	}
-
-	// 更新分页信息
-	updatePager := func() {
-		tp := totalPages()
-		pageInfo.SetText(fmt.Sprintf(" %d / %d ", currentPage+1, tp))
-	}
-
-	// 先声明闭包变量，避免循环引用
+	// 先声明闭包变量，避免循环引用（滚动条回调会用到 refreshCards）。
 	refreshSub := func(idx int) {}
 	deleteSub := func(idx int) {}
 	editSub := func(idx int) {}
 	refreshCards := func() {}
+	var refreshCardsForce func(force bool)
+	var subscriptionCardText func(sub *Subscription, cfg *core.Config) string
+
+	// 滚动条独立占一列，卡片宽度计算不必为它让位。
+	scrollBar := widget.NewScrollBar(
+		func() (total, top, height int) {
+			return len(subscriptions), state.scrollTop, visibleRows
+		},
+		func(top int) {
+			state.scrollTo(top, visibleRows, subKeys(subscriptions))
+			refreshCards()
+		},
+	)
+	scrollArea := tview.NewFlex().
+		AddItem(listFlex, 0, 1, false).
+		AddItem(scrollBar, 1, 0, false)
+
+	// 底部状态栏：显示可视范围与总数（不是页码——列表是连续滚动的）。
+	statusBar := tview.NewTextView().
+		SetDynamicColors(true).
+		SetText("")
+
+	// 操作进行中的转圈指示器 + 说明文字。
+	//
+	// 刷新订阅、导入订阅都是网络往返（几秒不等），此前点下去界面毫无反应，
+	// 用户会怀疑没点上而反复点击。这里统一在状态栏右侧给出"正在做什么"。
+	busy := newBusyIndicator(app)
+
+	bottomBar := busy.Attach(tview.NewFlex().
+		AddItem(statusBar, 0, 1, false))
 
 	// 刷新指定订阅：由 daemon 实际请求远端订阅、更新元数据，并在激活时应用新配置。
 	refreshSub = func(idx int) {
@@ -172,18 +189,20 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 		if identifier == "" {
 			identifier = name // 兼容未迁移稳定 ID 的历史配置。
 		}
+		busy.Begin(kit.Tf("subscription.busy_refreshing", map[string]any{"Name": name}))
 		go func() {
+			defer busy.End()
 			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() { showModal(kit.T("subscription.refresh_failed"), err.Error()) })
+				appDo(app, func() { showModal(kit.T("subscription.refresh_failed"), err.Error()) })
 				return
 			}
 			if err := client.IPCRefreshSubscription(identifier); err != nil {
-				app.QueueUpdateDraw(func() { showModal(kit.T("subscription.refresh_failed"), err.Error()) })
+				appDo(app, func() { showModal(kit.T("subscription.refresh_failed"), err.Error()) })
 				return
 			}
 			cfg2, err := client.IPCGetConfig()
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if err != nil {
 					showModal(kit.T("subscription.refresh_sync_failed"), err.Error())
 					return
@@ -209,31 +228,31 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 		if identifier == "" {
 			identifier = name // 兼容未迁移稳定 ID 的历史配置。
 		}
+		busy.Begin(kit.Tf("subscription.busy_deleting", map[string]any{"Name": name}))
 		go func() {
+			defer busy.End()
 			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					showModal(kit.T("subscription.delete_failed"), err.Error())
 				})
 				return
 			}
 			if err := client.IPCDeleteSubscription(identifier); err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					showModal(kit.T("subscription.delete_failed"), err.Error())
 				})
 				return
 			}
 			cfg2, _ := client.IPCGetConfig()
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if cfg2 != nil {
 					cfg = cfg2
 					core.SyncConfigFromServer(cfg2)
 					core.ResetMihomoAPI()
 				}
 				reloadSubs()
-				if selectedSub >= len(subscriptions) && len(subscriptions) > 0 {
-					selectedSub = len(subscriptions) - 1
-				}
+				state.normalize(subKeys(subscriptions))
 				refreshCards()
 			})
 		}()
@@ -288,11 +307,11 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 						err = client.IPCUpdateSubscription(sub.ID, core.SubscriptionUpdateRequest{Name: name, URL: rawURL, UseLocalProxy: strategy == core.SubscriptionFetchLocalMihomo, FetchProxyStrategy: strategy, UserAgent: strings.TrimSpace(userAgentField.GetText())})
 					}
 					if err != nil {
-						app.QueueUpdateDraw(func() { showModal(kit.T("subscription.save_failed"), err.Error()); app.SetFocus(nameField) })
+						appDo(app, func() { showModal(kit.T("subscription.save_failed"), err.Error()); app.SetFocus(nameField) })
 						return
 					}
 					fresh, err := client.IPCGetConfig()
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						if err != nil {
 							showModal(kit.T("subscription.save_sync_failed"), err.Error())
 							return
@@ -319,88 +338,48 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 	}
 
 	// 刷新卡片列表
-	refreshCards = func() {
+	//
+	// 连续滚动：只构建可视范围内的卡片，订阅再多也不会一次性创建全部控件。
+	// force=false 时先比较渲染签名，内容与滚动位置完全一致则直接返回，
+	// 既避免闪烁，也保证「数据没变就不打扰用户」。
+	refreshCardsForce = func(force bool) {
+		state.normalize(subKeys(subscriptions))
+		state.clampScroll(len(subscriptions), visibleRows)
+
+		start := state.scrollTop
+		end := min(start+visibleRows, len(subscriptions))
+
+		// 先算好本屏每张卡片的正文，签名即由这些正文与滚动位置构成。
+		texts := make([]string, 0, end-start)
+		for i := start; i < end; i++ {
+			texts = append(texts, subscriptionCardText(&subscriptions[i], cfg))
+		}
+		sig := listSignature(texts, state.scrollTop, visibleRows, state.cursorKey)
+		if !force && sig == state.lastSig {
+			return
+		}
+		state.lastSig = sig
+
 		listFlex.Clear()
 
-		// 页码边界检查
-		tp := totalPages()
-		if currentPage >= tp {
-			currentPage = tp - 1
-		}
-		if currentPage < 0 {
-			currentPage = 0
+		if len(subscriptions) == 0 {
+			empty := tview.NewTextView().
+				SetTextAlign(tview.AlignCenter).
+				SetText(kit.T("subscription.empty"))
+			listFlex.AddItem(empty, 0, 1, false)
+			statusBar.SetText(fmt.Sprintf(kit.T("subscription.scroll_status"), 0, 0, 0))
+			return
 		}
 
-		start := currentPage * maxPerPage
-		end := min(start+maxPerPage, len(subscriptions))
+		statusBar.SetText(fmt.Sprintf(kit.T("subscription.scroll_status"), start+1, end, len(subscriptions)))
 
 		for i := start; i < end; i++ {
 			idx := i
 			sub := &subscriptions[idx]
+			ident := subIdent(sub)
+			focused := ident == state.cursorKey
 
-			// 计算进度条
-			percent := 0.0
-			percentText := "—"
-			if sub.TotalGB > 0 {
-				percent = sub.UsedGB / sub.TotalGB * 100
-				percentText = fmt.Sprintf("%.0f%%", percent)
-			}
-			progressWidth := 20
-			filled := min(int(percent/100*float64(progressWidth)), progressWidth)
-			bar := strings.Repeat("━", filled) + strings.Repeat("─", progressWidth-filled)
-
-			// 信息文本（3行）
-			statusText := kit.T("subscription.cache_active")
-			switch {
-			case sub.CacheFile == "":
-				statusText = kit.T("subscription.cache_pending")
-			case !sub.CacheAvailable && !sub.Disabled:
-				statusText = kit.T("subscription.cache_missing")
-			}
-			if sub.FailureCount > 0 {
-				statusText = kit.Tf("subscription.consecutive_failures", map[string]any{"Count": sub.FailureCount})
-			}
-			if sub.LastError != "" {
-				statusText = kit.Tf("subscription.last_refresh_error", map[string]any{"Error": core.RedactURLInText(sub.LastError)})
-			}
-			quotaText := kit.T("subscription.metadata_unavailable")
-			if sub.MetadataAvailable {
-				if sub.RemainingBytes > 0 && sub.TotalBytes == 0 {
-					quotaText = fmt.Sprintf(kit.T("subscription.quota_remaining"), float64(sub.RemainingBytes)/(1024*1024*1024))
-				} else {
-					quotaText = fmt.Sprintf(kit.T("subscription.quota_usage"), sub.UsedGB, sub.TotalGB)
-				}
-				if sub.ExpireAt != "" {
-					quotaText += kit.Tf("subscription.quota_expiry", map[string]any{"Date": sub.ExpireAt})
-				}
-			}
-			// 计算该订阅已分配到哪些订阅池；未归入任何池即"未分配"，不参与运行。
-			poolNames := []string{}
-			for _, pool := range cfg.SubscriptionPools {
-				for _, memberID := range pool.Members {
-					if memberID == sub.ID {
-						label := kit.SanitizeDisplayText(pool.Name)
-						if pool.Mode == core.SubscriptionPoolModeMerge {
-							label += kit.T("subscription.pool_merge_suffix")
-						}
-						if !pool.Enabled {
-							label += kit.T("subscription.pool_disabled_suffix")
-						}
-						poolNames = append(poolNames, label)
-						break
-					}
-				}
-			}
-			poolText := kit.T("subscription.pool_unassigned")
-			if len(poolNames) > 0 {
-				poolText = strings.Join(poolNames, ", ")
-			}
-			infoText := fmt.Sprintf(
-				kit.T("subscription.card_info"),
-				// 订阅名由用户输入，可能含国旗 emoji 或方括号标签语法。
-				kit.SanitizeDisplayText(sub.Name), quotaText, core.RedactURL(sub.URL), sub.UpdatedAt, percentText, core.ColorInfo, bar, statusText, poolText,
-			)
-			info := tview.NewTextView().SetText(infoText).SetDynamicColors(true)
+			info := tview.NewTextView().SetText(texts[i-start]).SetDynamicColors(true)
 
 			// 编辑按钮
 			editBtn := widget.NewButton(kit.T("subscription.edit_button"))
@@ -429,44 +408,89 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			// 卡片布局：左侧信息 + 右侧按钮区
 			card := tview.NewFlex().
 				AddItem(info, 0, 1, false).
-				AddItem(btnFlex, 7, 0, true)
+				AddItem(btnFlex, subscriptionButtonColumnWidth(), 0, true)
 			card.SetBorder(true)
 
-			// 选中高亮
-			if idx == selectedSub {
+			// 高亮：焦点用强调色粗边框，与代理页一致地只表达「当前落点」。
+			if focused {
 				card.SetBorderColor(kit.ColorAccent)
 				card.SetBorderAttributes(tcell.AttrBold)
 			}
 
 			listFlex.AddItem(card, cardHeight, 0, false)
 		}
-
-		// 空列表提示
-		if len(subscriptions) == 0 {
-			empty := tview.NewTextView().
-				SetTextAlign(tview.AlignCenter).
-				SetText(kit.T("subscription.empty"))
-			listFlex.AddItem(empty, 0, 1, false)
-		}
-
-		updatePager()
 	}
+	refreshCards = func() { refreshCardsForce(false) }
 
-	// 上一页
-	prevBtn.SetSelectedFunc(func() {
-		if currentPage > 0 {
-			currentPage--
-			refreshCards()
+	// subscriptionCardText 生成一张订阅卡片的正文（3 行）。
+	//
+	// 抽成函数是为了让渲染签名能直接复用这段文本：只要正文没变就不重绘。
+	// 所有外部文本（订阅名、URL、订阅池名）都必须过 SanitizeDisplayText，
+	// 否则含 `[...]` 的名称会被 tview 当成样式标签吞掉。
+	subscriptionCardText = func(sub *Subscription, cfg *core.Config) string {
+		// 计算进度条
+		percent := 0.0
+		percentText := "—"
+		if sub.TotalGB > 0 {
+			percent = sub.UsedGB / sub.TotalGB * 100
+			percentText = fmt.Sprintf("%.0f%%", percent)
 		}
-	})
+		progressWidth := 20
+		filled := min(int(percent/100*float64(progressWidth)), progressWidth)
+		bar := strings.Repeat("━", filled) + strings.Repeat("─", progressWidth-filled)
 
-	// 下一页
-	nextBtn.SetSelectedFunc(func() {
-		if currentPage < totalPages()-1 {
-			currentPage++
-			refreshCards()
+		// 信息文本（3行）
+		statusText := kit.T("subscription.cache_active")
+		switch {
+		case sub.CacheFile == "":
+			statusText = kit.T("subscription.cache_pending")
+		case !sub.CacheAvailable && !sub.Disabled:
+			statusText = kit.T("subscription.cache_missing")
 		}
-	})
+		if sub.FailureCount > 0 {
+			statusText = kit.Tf("subscription.consecutive_failures", map[string]any{"Count": sub.FailureCount})
+		}
+		if sub.LastError != "" {
+			statusText = kit.Tf("subscription.last_refresh_error", map[string]any{"Error": core.RedactURLInText(sub.LastError)})
+		}
+		quotaText := kit.T("subscription.metadata_unavailable")
+		if sub.MetadataAvailable {
+			if sub.RemainingBytes > 0 && sub.TotalBytes == 0 {
+				quotaText = fmt.Sprintf(kit.T("subscription.quota_remaining"), float64(sub.RemainingBytes)/(1024*1024*1024))
+			} else {
+				quotaText = fmt.Sprintf(kit.T("subscription.quota_usage"), sub.UsedGB, sub.TotalGB)
+			}
+			if sub.ExpireAt != "" {
+				quotaText += kit.Tf("subscription.quota_expiry", map[string]any{"Date": sub.ExpireAt})
+			}
+		}
+		// 计算该订阅已分配到哪些订阅池；未归入任何池即"未分配"，不参与运行。
+		poolNames := []string{}
+		for _, pool := range cfg.SubscriptionPools {
+			for _, memberID := range pool.Members {
+				if memberID == sub.ID {
+					label := kit.SanitizeDisplayText(pool.Name)
+					if pool.Mode == core.SubscriptionPoolModeMerge {
+						label += kit.T("subscription.pool_merge_suffix")
+					}
+					if !pool.Enabled {
+						label += kit.T("subscription.pool_disabled_suffix")
+					}
+					poolNames = append(poolNames, label)
+					break
+				}
+			}
+		}
+		poolText := kit.T("subscription.pool_unassigned")
+		if len(poolNames) > 0 {
+			poolText = strings.Join(poolNames, ", ")
+		}
+		return fmt.Sprintf(
+			kit.T("subscription.card_info"),
+			// 订阅名由用户输入，可能含国旗 emoji 或方括号标签语法。
+			kit.SanitizeDisplayText(sub.Name), quotaText, core.RedactURL(sub.URL), sub.UpdatedAt, percentText, core.ColorInfo, bar, statusText, poolText,
+		)
+	}
 
 	// 导入按钮回调（通过 IPC）
 	importBtn.SetSelectedFunc(func() {
@@ -480,24 +504,28 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			showModal(kit.T("subscription.import_failed"), kit.T("subscription.import_url_invalid"))
 			return
 		}
+		importBtn.SetBusy(true)
 
+		busy.Begin(kit.T("subscription.busy_importing"))
 		go func() {
+			defer busy.End()
+			defer importBtn.SetBusy(false)
 			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					showModal(kit.T("subscription.import_failed"), err.Error())
 				})
 				return
 			}
 			if err := client.IPCImportSubscription(url); err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					showModal(kit.T("subscription.import_failed"), err.Error())
 				})
 				return
 			}
 			// 同步最新配置
 			cfg2, _ := client.IPCGetConfig()
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if cfg2 != nil {
 					cfg = cfg2
 					core.SyncConfigFromServer(cfg2)
@@ -505,7 +533,9 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 				}
 				reloadSubs()
 				inputField.SetText("")
-				currentPage = totalPages() - 1
+				// 新导入的订阅在末尾：把焦点和视口一起带过去，
+				// 用户不必自己滚到底部找新条目。
+				state.focusLast(subKeys(subscriptions), visibleRows)
 				refreshCards()
 				if len(subscriptions) > 0 {
 					showModal(kit.T("subscription.import_success"), kit.Tf("subscription.import_success_name", map[string]any{"Name": subscriptions[len(subscriptions)-1].Name}))
@@ -571,7 +601,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 						err = client.IPCImportSubscriptionContent(name, source, sourceType, content, false)
 					}
 					if err != nil {
-						app.QueueUpdateDraw(func() {
+						appDo(app, func() {
 							submitting = false
 							showModal(kit.T("subscription.import_failed"), err.Error())
 							app.SetFocus(contentField)
@@ -579,7 +609,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 						return
 					}
 					cfg2, syncErr := client.IPCGetConfig()
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						submitting = false
 						if syncErr != nil {
 							showModal(kit.T("subscription.import_sync_failed"), syncErr.Error())
@@ -606,24 +636,24 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 		go func() {
 			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					showModal(kit.T("subscription.create_failed"), err.Error())
 				})
 				return
 			}
 			if err := client.IPCImportSubscriptionWithRequest(core.SubscriptionImportRequest{Name: kit.T("subscription.new_default_name"), Manual: true}); err != nil {
-				app.QueueUpdateDraw(func() { showModal(kit.T("subscription.create_failed"), err.Error()) })
+				appDo(app, func() { showModal(kit.T("subscription.create_failed"), err.Error()) })
 				return
 			}
 			cfg2, _ := client.IPCGetConfig()
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if cfg2 != nil {
 					cfg = cfg2
 					core.SyncConfigFromServer(cfg2)
 					core.ResetMihomoAPI()
 				}
 				reloadSubs()
-				currentPage = totalPages() - 1
+				state.focusLast(subKeys(subscriptions), visibleRows)
 				refreshCards()
 			})
 		}()
@@ -631,73 +661,122 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 
 	// 主布局：toolbar 与列表、列表与底部栏之间各留 1 行空隙。
 	page := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(toolbar, 3, 0, false).
+		AddItem(toolbar, 1, 0, false).
 		AddItem(nil, 1, 0, false).
-		AddItem(listFlex, 0, 1, false).
+		AddItem(scrollArea, 0, 1, false).
 		AddItem(nil, 1, 0, false).
 		AddItem(bottomBar, 1, 0, false)
 
-	// 页面级键盘捕获：方向键在订阅卡片间导航
+	// 页面级键盘捕获：与代理页同一套语义——
+	// 方向键/翻页/Home/End 移动焦点并让视口跟随，Enter 执行该订阅的刷新。
+	// 鼠标滚轮与滑条拖动在 refreshCards 之后挂到页面上（见下方 SetMouseCapture）。
 	page.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if app.GetFocus() != page {
 			return event
 		}
-
-		total := len(subscriptions)
 
 		switch event.Key() {
 		case tcell.KeyTab:
 			app.SetFocus(inputField)
 			return nil
 		case tcell.KeyDown:
-			if selectedSub < total-1 {
-				selectedSub++
-				if selectedSub >= (currentPage+1)*maxPerPage {
-					currentPage++
-				}
+			if state.moveBy(1, visibleRows, subKeys(subscriptions)) {
 				refreshCards()
 			}
 			return nil
 		case tcell.KeyUp:
-			if selectedSub > 0 {
-				selectedSub--
-				if selectedSub < currentPage*maxPerPage {
-					currentPage--
+			if state.moveBy(-1, visibleRows, subKeys(subscriptions)) {
+				refreshCards()
+			}
+			return nil
+		case tcell.KeyPgDn:
+			// 向下翻一屏：焦点跨一屏，视口随之滚动（与 ↓ 同一条路径）。
+			// 不能只滚动视口而不动焦点，否则下一个 ↓ 会把视口拉回焦点处。
+			moved := false
+			for i := 0; i < visibleRows; i++ {
+				if !state.moveBy(1, visibleRows, subKeys(subscriptions)) {
+					break
 				}
+				moved = true
+			}
+			if moved {
+				refreshCards()
+			}
+			return nil
+		case tcell.KeyPgUp:
+			moved := false
+			for i := 0; i < visibleRows; i++ {
+				if !state.moveBy(-1, visibleRows, subKeys(subscriptions)) {
+					break
+				}
+				moved = true
+			}
+			if moved {
+				refreshCards()
+			}
+			return nil
+		case tcell.KeyHome:
+			if len(subscriptions) > 0 {
+				state.cursorKey = subIdent(&subscriptions[0])
+				state.cursorIdx = 0
+				state.scrollTop = 0
+				refreshCards()
+			}
+			return nil
+		case tcell.KeyEnd:
+			if len(subscriptions) > 0 {
+				state.focusLast(subKeys(subscriptions), visibleRows)
 				refreshCards()
 			}
 			return nil
 		case tcell.KeyEnter:
-			// Enter 触发刷新当前选中的订阅
-			if selectedSub >= 0 && selectedSub < total {
-				refreshSub(selectedSub)
+			// Enter 触发刷新当前焦点的订阅（与卡片上的「刷新」等价）。
+			if idx := state.focusIndex(subKeys(subscriptions)); idx >= 0 {
+				refreshSub(idx)
 			}
 			return nil
 		}
 		return event
 	})
 
-	// 自适应：根据终端高度动态计算每页可显示的卡片数量
-	lastHeight := 0
-	page.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
-		// toolbar 占 3 行，bottomBar 占 1 行，listFlex 可用高度 = height - 4
-		available := max(height-4, cardHeight)
-		perPage := max(available/cardHeight, 1)
+	// 滚轮滚动：与键盘 ↓/↑ 走同一条路径，因此滚一格和按一次 ↓ 效果一致。
+	page.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		switch action {
+		case tview.MouseScrollUp, tview.MouseScrollDown:
+			delta := 1
+			if action == tview.MouseScrollUp {
+				delta = -1
+			}
+			if state.moveBy(delta, visibleRows, subKeys(subscriptions)) {
+				refreshCards()
+			}
+			// 始终消费：否则事件会漏给内层控件造成二次滚动。
+			return tview.MouseConsumed, nil
+		}
+		return action, event
+	})
 
-		// 只在高度或每页数量变化时重新刷新，避免无限循环
-		if height != lastHeight || perPage != maxPerPage {
-			lastHeight = height
-			maxPerPage = perPage
-			refreshCards()
+	// 自适应：根据终端高度动态计算可视行数。
+	lastHeight, lastWidth := 0, 0
+	page.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
+		// toolbar 1 行 + 上下各 1 行空隙 + bottomBar 1 行 = 4 行固定开销。
+		available := max(height-4, cardHeight)
+		rows := max(available/cardHeight, 1)
+
+		if height != lastHeight || width != lastWidth || rows != visibleRows {
+			lastHeight, lastWidth = height, width
+			visibleRows = rows
+			// 尺寸变化会改变渲染签名，必须强制重绘。
+			refreshCardsForce(true)
 		}
 
-		// 在底部状态栏显示自适应信息
-		statusBar.SetText(fmt.Sprintf(kit.T("subscription.page_status"), len(subscriptions), maxPerPage))
+		// 注意：不要在这里采集卡片矩形——SetDrawFunc 早于子项布局，
+		// 此时坐标全是 (0,0)。悬停反查由卡片自身绘制时回写。
 
 		return x, y, width, height
 	})
 
-	refreshCards()
+	refreshCardsForce(true)
 
 	// 每次进入订阅页都从 daemon 回读，确保后台从运行中 provider 同步的额度
 	// 不会一直停留在 TUI 启动时的旧快照。
@@ -711,7 +790,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 			if err != nil || latest == nil {
 				return
 			}
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				cfg = latest
 				core.SyncConfigFromServer(latest)
 				reloadSubs()

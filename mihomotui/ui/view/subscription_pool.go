@@ -33,7 +33,12 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 	status := tview.NewTextView().SetDynamicColors(true)
 	add := widget.NewButton(kit.T("pools.new_button"))
 	refresh := widget.NewButton(kit.T("pools.refresh_list_button"))
-	toolbar := tview.NewFlex().AddItem(add, 16, 0, true).AddItem(refresh, 14, 0, false).AddItem(status, 0, 1, false)
+	// 读取订阅池要往返 daemon + 重新应用运行时配置，几秒内没有反馈
+	// 用户会以为刷新没生效。
+	busyInd := newBusyIndicator(app)
+	statusBar := busyInd.Attach(tview.NewFlex().
+		AddItem(status, 0, 1, false))
+	toolbar := tview.NewFlex().AddItem(add, 16, 0, true).AddItem(refresh, refresh.MinWidth()+2, 0, false).AddItem(statusBar, 0, 1, false)
 	base := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(toolbar, 3, 0, false).AddItem(list, 0, 1, true)
 	pages.AddPage("base", base, true, true)
 
@@ -49,7 +54,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 		go func() {
 			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() { done(err) })
+				appDo(app, func() { done(err) })
 				return
 			}
 			fresh, err := client.IPCGetConfig()
@@ -61,7 +66,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 					fresh.SubscriptionPools = pools
 				}
 			}
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if err == nil {
 					cfg = fresh
 					core.SyncConfigFromServer(fresh)
@@ -264,7 +269,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 							Disabled:           &disabled,
 						})
 					}
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						if err != nil {
 							showModal(kit.T("pools.toggle_failed"), err.Error())
 							return
@@ -309,7 +314,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 							report, err = client.IPCUpdateSubscriptionPool(existing.ID, req)
 						}
 					}
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						if err != nil {
 							showModal(kit.T("pools.save_failed"), err.Error())
 							return
@@ -401,13 +406,18 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 			info := tview.NewTextView().SetDynamicColors(true).SetWrap(true).SetText(content)
 			p := pool
 			edit := widget.NewButton(kit.T("pools.edit_button")).SetSelectedFunc(func() { showEditor(&p) })
-			flush := widget.NewButton(kit.T("pools.refresh_button")).SetSelectedFunc(func() {
+			flush := widget.NewButton(kit.T("pools.refresh_button"))
+			flush.SetSelectedFunc(func() {
+				flush.SetBusy(true)
+				busyInd.Begin(kit.Tf("pools.busy_refreshing", map[string]any{"Name": kit.SanitizeDisplayText(p.Name)}))
 				go func() {
+					defer flush.SetBusy(false)
+					defer busyInd.End()
 					c, e := core.GetIPCClient()
 					if e == nil {
 						e = c.IPCRefreshSubscriptionPool(p.ID)
 					}
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						if e != nil {
 							showModal(kit.T("pools.refresh_failed"), e.Error())
 							return
@@ -422,14 +432,19 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 					})
 				}()
 			})
-			deleteBtn := widget.NewButton(kit.T("pools.delete_button")).SetSelectedFunc(func() {
+			deleteBtn := widget.NewButton(kit.T("pools.delete_button"))
+			deleteBtn.SetSelectedFunc(func() {
+				deleteBtn.SetBusy(true)
+				busyInd.Begin(kit.Tf("pools.busy_deleting", map[string]any{"Name": kit.SanitizeDisplayText(p.Name)}))
 				go func() {
+					defer deleteBtn.SetBusy(false)
+					defer busyInd.End()
 					c, e := core.GetIPCClient()
 					var report *core.SubscriptionPoolUpdateResponse
 					if e == nil {
 						report, e = c.IPCDeleteSubscriptionPool(p.ID)
 					}
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						if e != nil {
 							showModal(kit.T("pools.delete_failed"), e.Error())
 							return
@@ -460,12 +475,21 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 	}
 	add.SetSelectedFunc(func() { showEditor(nil) })
 	refresh.SetSelectedFunc(func() {
+		refresh.SetBusy(true)
+		busyInd.Begin(kit.T("pools.busy_loading"))
 		load(func(err error) {
+			loadingDone := func() {
+				// load 的回调已经在 UI 线程里，直接收起忙碌态。
+				refresh.SetBusy(false)
+				busyInd.End()
+			}
 			if err != nil {
+				loadingDone()
 				showModal(kit.T("pools.refresh_failed"), err.Error())
 				return
 			}
 			render()
+			loadingDone()
 		})
 	})
 	load(func(err error) {

@@ -206,6 +206,8 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 			state.groupName = state.groups[i].Name
 			state.cursorName = ""
 			state.scrollTop = 0
+			// 用户显式选过组后，不再跟随「默认策略」被拉走。
+			state.groupPinned = true
 			state.normalizeGroup()
 			render(false)
 		})
@@ -233,7 +235,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 				core.Warnf("获取代理组失败: %v", err)
 				return
 			}
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if !visible.Load() {
 					return
 				}
@@ -267,7 +269,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 			if err := api.SelectProxy(groupName, nodeName); err != nil {
 				core.Warnf("选择代理失败: %v", err)
 				// 回滚到操作前的选中节点，界面不能停留在未生效的状态。
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					state.applySelection(groupName, prev)
 					render(false)
 				})
@@ -299,7 +301,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 					delay = d
 				}
 			}
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if !visible.Load() {
 					return
 				}
@@ -337,7 +339,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 
 		go func() {
 			defer func() {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					// 用户可能已经中断并重新开始测试，此时不要把按钮改回默认。
 					if !isTesting.Load() {
 						testBtn.SetLabel(kit.T("proxy.test_delay"))
@@ -352,7 +354,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 				return api.TestGroupDelayParsed(groupName, testURL, 5000)
 			}()
 
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if !visible.Load() {
 					isTesting.Store(false)
 					return
@@ -537,7 +539,7 @@ func NewProxyPage(app *tview.Application) tview.Primitive {
 			hoverPending = false
 			hoverLastAt = time.Now()
 			hoverMu.Unlock()
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if visible.Load() {
 					render(false)
 				}

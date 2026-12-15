@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 	"mihomotui/mihomotui/core"
 	"mihomotui/mihomotui/ui/kit"
@@ -46,7 +47,11 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 	// 关闭全部按钮
 	closeAllBtn := widget.NewButton(kit.T("connections.close_all"))
 	closeAllBtn.SetSelectedFunc(func() {
+		// 关闭全部连接要遍历内核里的会话表，连接多时并不瞬时；
+		// 按钮内转圈让用户知道请求已经发出。
+		closeAllBtn.SetBusy(true)
 		go func() {
+			defer closeAllBtn.SetBusy(false)
 			api, err := core.GetMihomoAPI()
 			if err != nil {
 				return
@@ -63,6 +68,8 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 	// Tab 切换：活跃 / 已关闭
 	// refreshTable 在下方定义，这里先声明以便回调引用。
 	var refreshTable func()
+	// 表格当前可视行数，由页面 DrawFunc 写入；refreshTable 用它收敛滚动偏移。
+	lastTableHeight := 0
 	tabBar := widget.NewTabBar()
 	tabBar.Add(kit.T("connections.active"), func() {
 		activeTab = true
@@ -152,6 +159,11 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 			row++
 		}
 
+		// 数据骤减时收敛滚动偏移（原因见 clampTableOffset 的注释）。
+		if offset, _ := table.GetOffset(); offset > maxTableOffset(row-1, lastTableHeight) {
+			table.SetOffset(maxTableOffset(row-1, lastTableHeight), 0)
+		}
+
 		updateStats()
 	}
 
@@ -209,7 +221,7 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 			if err != nil {
 				continue
 			}
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				refreshWithSpeed(conns)
 			})
 		}
@@ -222,5 +234,14 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 		AddItem(midBar, 3, 0, true).
 		AddItem(table, 0, 1, true)
 
+	// 记录表格的可视行数，供 refreshTable 收敛滚动偏移。
+	// Table 自己不会在行数变少时夹取 rowOffset，必须由页面补这一步。
+	content.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
+		// topBar 1 行 + midBar 3 行 = 4 行固定开销。
+		if h := max(height-4, 1); h != lastTableHeight {
+			lastTableHeight = h
+		}
+		return x, y, width, height
+	})
 	return content
 }

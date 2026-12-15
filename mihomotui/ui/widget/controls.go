@@ -34,7 +34,7 @@ func NewModal() *tview.Modal {
 // 或需要保持 *tview.Button 类型的既有代码）。
 func StyleButton(btn *tview.Button) *tview.Button {
 	btn.SetStyle(tcell.StyleDefault.Background(kit.ColorSurfaceAlt).Foreground(kit.ColorTextDim))
-	btn.SetActivatedStyle(tcell.StyleDefault.Background(kit.ColorAccent).Foreground(kit.ColorSurface).Bold(true))
+	btn.SetActivatedStyle(tcell.StyleDefault.Background(kit.ColorAccent).Foreground(kit.OnColor(kit.ColorAccent)).Bold(true))
 	btn.SetDisabledStyle(tcell.StyleDefault.Background(kit.ColorSurface).Foreground(kit.ColorMuted))
 	return btn
 }

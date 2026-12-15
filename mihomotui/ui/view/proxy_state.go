@@ -32,6 +32,13 @@ type proxyViewState struct {
 	hoverName  string // 鼠标悬停的节点名，仅用于高亮预览
 	scrollTop  int    // 可视区域顶部所在的行号（0 起）
 	lastSig    string // 上次渲染签名，用于脏检查
+	// groupPinned 表示用户在本会话里手动切换过策略组。
+	//
+	// 未手动切换时，当前组跟随「配置里真正生效的组」（DefaultProxyGroup /
+	// GLOBAL），因此去设置页改了默认策略后回到代理页会立刻反映出来；
+	// 一旦用户自己选过某个组，就不再把他拽回默认组——否则刷新一次
+	// （OnShow / r / 测速）视线就被弹走。
+	groupPinned bool
 
 	// nodeRects 记录上一次渲染时各卡片的屏幕矩形，供鼠标悬停反查节点。
 	// 卡片每次重绘都重建，坐标随之刷新，所以只在渲染路径里写入。
@@ -78,8 +85,55 @@ func (s *proxyViewState) currentGroup() *core.ProxyGroup {
 	return &s.groups[0]
 }
 
+// defaultGroupName 挑选「进入页面时默认展示」的策略组名。
+//
+// 优先级：
+//  1. 配置里真正承载流量的组（rule 模式的默认策略 / global 模式的 GLOBAL）；
+//  2. 该组在 mihomo 返回的列表里不存在时，退回第一个 Selector/URLTest 组；
+//  3. 仍不存在则退回列表第一个组。
+//
+// 之所以不能直接用 groups[0]：GetProxyGroups 按组名字母序排序，
+// Auto 恒在首位，用户配了 Fallback / Load-Balance 也永远看到 Auto。
+func (s *proxyViewState) defaultGroupName() string {
+	if len(s.groups) == 0 {
+		return ""
+	}
+	if want := core.GlobalConfig().EffectiveProxyGroup(); want != "" {
+		if indexOfGroup(s.groups, want) >= 0 {
+			return want
+		}
+	}
+	for i := range s.groups {
+		switch s.groups[i].Type {
+		case "Selector", "URLTest":
+			return s.groups[i].Name
+		}
+	}
+	return s.groups[0].Name
+}
+
+// followEffectiveGroup 在用户未手动切过组时，把当前组对齐到真正生效的组。
+//
+// 场景：用户在设置页把默认策略从 Auto 改成 Fallback，回到代理页应直接
+// 看到 Fallback 的节点，而不必自己去下拉框里找。用户手动选过组则不再干预，
+// 否则每次刷新视线都被拽回默认组。
+func (s *proxyViewState) followEffectiveGroup() bool {
+	if s.groupPinned || len(s.groups) == 0 {
+		return false
+	}
+	want := s.defaultGroupName()
+	if want == "" || want == s.groupName {
+		return false
+	}
+	s.groupName = want
+	s.cursorName = ""
+	s.hoverName = ""
+	s.scrollTop = 0
+	return true
+}
+
 // normalizeGroup 让 groupName/cursorName/scrollTop 指向真实存在的对象。
-// 组被删除时回退到第一个组并清空光标；仅在这种情况下才重置滚动位置。
+// 组被删除时回退到默认组并清空光标；仅在这种情况下才重置滚动位置。
 func (s *proxyViewState) normalizeGroup() {
 	if len(s.groups) == 0 {
 		s.groupName = ""
@@ -89,7 +143,10 @@ func (s *proxyViewState) normalizeGroup() {
 		return
 	}
 	if indexOfGroup(s.groups, s.groupName) < 0 {
-		s.groupName = s.groups[0].Name
+		// 还没有（或已被删除）当前组：优先落到配置里真正生效的组，
+		// 而不是列表第一个。GetProxyGroups 按组名字母序返回，Auto 恒排
+		// 首位，直接用 groups[0] 会让代理页永远停在与实际流量无关的组上。
+		s.groupName = s.defaultGroupName()
 		s.cursorName = ""
 		s.hoverName = ""
 		s.scrollTop = 0
@@ -221,6 +278,8 @@ func (s *proxyViewState) applyServerGroups(incoming []core.ProxyGroup) {
 		merged = append(merged, out)
 	}
 	s.groups = merged
+	// 未手动切过组时，当前组跟随配置里真正生效的组（默认策略可能刚被改过）。
+	s.followEffectiveGroup()
 	s.normalizeGroup()
 }
 

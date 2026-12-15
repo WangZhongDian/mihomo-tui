@@ -211,7 +211,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 			resp, err := core.MutateServerConfig(mutate)
 			if err != nil {
 				core.Warnf("保存 %s 失败: %v", fieldName, err)
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					if revert != nil {
 						revert()
 					}
@@ -685,7 +685,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 					resp, err := core.MutateServerConfig(func(fresh *core.Config) {
 						fresh.ExcludeAddresses = mutate(append([]string(nil), fresh.ExcludeAddresses...))
 					})
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						if err != nil {
 							showModal(kit.T("settings.save_failed"), err.Error())
 							return
@@ -814,7 +814,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 					resp, err := core.MutateServerConfig(func(fresh *core.Config) {
 						fresh.FakeIPFilter = mutate(append([]string(nil), fresh.FakeIPFilter...))
 					})
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						if err != nil {
 							showModal(kit.T("settings.save_failed"), err.Error())
 							return

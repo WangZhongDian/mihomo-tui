@@ -38,7 +38,7 @@ func ToggleSystemProxy(app *tview.Application, pages *tview.Pages, enable bool, 
 					err = fmt.Errorf("%s: %w", kit.T("system_proxy.action.preference_save_failed"), perr)
 				}
 			}
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if onDone != nil {
 					onDone()
 				}
@@ -68,7 +68,7 @@ func ToggleSystemProxy(app *tview.Application, pages *tview.Pages, enable bool, 
 	httpPort, _ := core.SystemProxyPorts(cfg)
 	go func() {
 		alive := core.ProxyPortListening(httpPort)
-		app.QueueUpdateDraw(func() {
+		appDo(app, func() {
 			if alive {
 				apply()
 				return

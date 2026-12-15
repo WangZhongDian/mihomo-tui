@@ -191,9 +191,9 @@ type trafficStreamState struct {
 // consumeTrafficStream 消费一次流量流，直到连接断开或 ctx 取消。
 // 返回 received 表示是否至少收到过一个采样点（用于重置重连退避）。
 //
-// queue 负责把渲染任务投递到 UI 线程（生产环境传 app.QueueUpdateDraw）。
-// 抽成回调而不是直接依赖 *tview.Application，是因为 QueueUpdateDraw 在
-// app.Run() 之前会永久阻塞，导致该函数无法被单测覆盖。
+// queue 负责把渲染任务投递到 UI 线程（生产环境传 appDo(app, ...)）。
+// 抽成回调而不是直接依赖 *tview.Application，是因为测试里没有事件循环，
+// 那样调用会阻塞在该函数上，无法覆盖到。
 func consumeTrafficStream(ctx context.Context, queue func(func()), statsCard *tview.TextView, state *trafficStreamState) (received bool, err error) {
 	api, err := core.GetMihomoAPI()
 	if err != nil {
@@ -443,7 +443,7 @@ func NewDashboard(app *tview.Application) (kit.Page, func()) {
 				}
 			}
 
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				nodeCard.SetText(text)
 			})
 		}()
@@ -503,7 +503,7 @@ func NewDashboard(app *tview.Application) (kit.Page, func()) {
 				return
 			default:
 			}
-			received, err := consumeTrafficStream(ctx, func(f func()) { app.QueueUpdateDraw(f) }, statsCard, state)
+			received, err := consumeTrafficStream(ctx, func(f func()) { appDo(app, f) }, statsCard, state)
 			if err != nil {
 				core.Warnf("流量流中断: %v（%s 后重连）", err, backoff)
 			}
@@ -534,7 +534,7 @@ func NewDashboard(app *tview.Application) (kit.Page, func()) {
 				if client, cerr := core.GetIPCClient(); cerr == nil {
 					_, _ = client.IPCGetMihomoStatus()
 				}
-				app.QueueUpdateDraw(func() { subCard.SetText(buildSubCardText()) })
+				appDo(app, func() { subCard.SetText(buildSubCardText()) })
 			}
 		}
 	}()
@@ -631,7 +631,7 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 			version, _ := client.IPCGetMihomoVersion()
 			resources, _ := client.IPCCheckExternalResources()
 			info, _ := client.IPCGetDaemonInfo()
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				isRunning = status.Running
 				pid = status.PID
 				installedVersion = version
@@ -647,17 +647,21 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 	}
 
 	actionBtn.SetSelectedFunc(func() {
+		// 启停内核要重新生成配置、拉起子进程、设置 TUN 路由，可能持续数秒。
+		// 之前点下去完全没有反馈，状态卡片要等 3 秒轮询才变。
+		actionBtn.SetBusy(true)
 		go func() {
+			defer actionBtn.SetBusy(false)
 			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					showModal(kit.T("dashboard.connection_failed"), err.Error())
 				})
 				return
 			}
 			if isRunning {
 				if err := client.IPCStopMihomo(); err != nil {
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						showModal(kit.T("dashboard.kernel.stop_failed"), err.Error())
 					})
 					return
@@ -669,17 +673,17 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 					core.Warnf("停止内核后关闭系统代理失败: %v", derr)
 				}
 				if onKernelStopped != nil {
-					app.QueueUpdateDraw(onKernelStopped)
+					appDo(app, onKernelStopped)
 				}
 				if disabled {
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						showModal(kit.T("dashboard.kernel.stopped_title"), kit.T("dashboard.kernel.proxy_auto_disabled")+"\n\n"+
 							core.SystemProxyClearHint())
 					})
 				}
 			} else {
 				if err := client.IPCStartMihomo(); err != nil {
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						showModal(kit.T("dashboard.kernel.start_failed"), err.Error())
 					})
 					return
@@ -704,22 +708,23 @@ func newKernelStatusCard(app *tview.Application, showModal func(string, string),
 	}
 
 	resBtn.SetSelectedFunc(func() {
+		// 下载 geoip/geosite 是几十 MB 的网络往返，此前只把按钮文字改成
+		// "下载中…"，既不动、也不防连点。改成按钮内转圈 + 禁用重复提交。
+		resBtn.SetBusy(true)
 		go func() {
-			app.QueueUpdateDraw(func() {
-				resBtn.SetLabel(kit.T("dashboard.resources.downloading"))
-			})
+			defer resBtn.SetBusy(false)
 			client, err := core.GetIPCClient()
 			if err == nil {
 				err = client.IPCDownloadExternalResources()
 			}
 			if err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					showModal(kit.T("dashboard.resources.download_failed"), externalManualHelp(err))
 					updateResText()
 				})
 				return
 			}
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				showModal(kit.T("dashboard.resources.download_succeeded"), kit.T("dashboard.resources.updated"))
 				updateResText()
 			})
@@ -833,7 +838,7 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 		}
 		daemonIsRoot = info.IsRoot
 		if app != nil {
-			app.QueueUpdateDraw(update)
+			appDo(app, update)
 		}
 	}()
 
@@ -856,7 +861,7 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 				core.Warnf("网络设置同步失败: %v", err)
 			}
 			if app != nil {
-				app.QueueUpdateDraw(update)
+				appDo(app, update)
 			}
 		}()
 	})
@@ -923,7 +928,7 @@ func newProxyModeCard(app *tview.Application) (tview.Primitive, func()) {
 			}); err != nil {
 				core.Warnf("切换代理模式失败: %v", err)
 				if app != nil {
-					app.QueueUpdateDraw(refresh)
+					appDo(app, refresh)
 				}
 			}
 		}()

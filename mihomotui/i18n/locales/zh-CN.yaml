@@ -228,6 +228,9 @@ subscription.content_button: " 文件/粘贴 "
 subscription.new_button: " 新建 "
 subscription.new_default_name: 新建订阅
 subscription.refresh_failed: 刷新失败
+subscription.busy_refreshing: "正在刷新订阅 {{.Name}}…"
+subscription.busy_importing: "正在导入订阅…"
+subscription.busy_deleting: "正在删除订阅 {{.Name}}…"
 subscription.refresh_sync_failed: 刷新成功，但同步失败
 subscription.refresh_success: 刷新成功
 subscription.refreshed_name: "已刷新订阅: {{.Name}}"
@@ -263,9 +266,9 @@ subscription.pool_merge_suffix: " [gray](合并)[-]"
 subscription.pool_disabled_suffix: " [gray](池已禁用)[-]"
 subscription.pool_unassigned: "[yellow]未分配（未参与运行，请在订阅池页面加入）[-]"
 subscription.card_info: "[blue::b] %s[-:-:-]    %s\n 来源: %s    更新: %s    %s\n [%s]%s[-]  %s    订阅池: %s"
-subscription.edit_button: " ✎ 编辑 "
-subscription.refresh_button: " ↻ 刷新 "
-subscription.delete_button: " ✕ 删除 "
+subscription.edit_button: "✎ 编辑"
+subscription.refresh_button: "↻ 刷新"
+subscription.delete_button: "✕ 删除"
 subscription.empty: "\n暂无订阅，请导入或新建"
 subscription.import_failed: 导入失败
 subscription.import_url_invalid: 请输入以 http:// 或 https:// 开头的订阅链接
@@ -285,7 +288,7 @@ subscription.content_required: 请粘贴订阅内容
 subscription.import_sync_failed: 导入成功，但同步失败
 subscription.content_import_success: 订阅内容已缓存。该订阅当前为「未分配」，请到【订阅池】页面加入订阅池后才会参与运行。
 subscription.create_failed: 新建失败
-subscription.page_status: " 共%d条 每页%d条 "
+subscription.scroll_status: " 显示 %d-%d / %d 条 "
 pools.runtime_config_generation_failed: 未能生成新的运行配置
 pools.apply_failure: "配置已保存，但运行时应用失败（阶段: {{.Stage}}）：\n{{.Reason}}\n\n内核仍在运行上一次成功生成的旧配置，请修正后重新保存，或到【代理】页面确认节点是否已更新。"
 pools.list_title: 订阅池列表
@@ -338,6 +341,9 @@ pools.card_info: "[yellow::b]%s[-:-:-]  %s\n运行模式: %s    活动源: %s   
 pools.edit_button: 编辑
 pools.refresh_button: 刷新
 pools.refresh_failed: 刷新失败
+pools.busy_loading: "正在读取订阅池…"
+pools.busy_refreshing: "正在刷新订阅池 {{.Name}}…"
+pools.busy_deleting: "正在删除订阅池 {{.Name}}…"
 pools.delete_button: 删除
 pools.delete_failed: 删除失败
 pools.deleted_not_applied: 已删除，但未生效
@@ -379,7 +385,7 @@ rules.provider.url_required: 请输入规则订阅链接
 rules.provider.url_invalid: 请输入以 http:// 或 https:// 开头的订阅链接
 rules.provider.import_success: 导入成功
 rules.provider.imported: "成功导入规则订阅: {{.Name}}"
-rules.provider.pager: "共{{.Total}}条 每页{{.PerPage}}条"
+rules.scroll_status: " 显示 %d-%d / %d 条 "
 rules.custom.placeholder.network: tcp 或 udp
 rules.custom.placeholder.rule_set: 规则订阅名称
 rules.custom.error.content_required: 请输入规则内容
@@ -396,15 +402,13 @@ rules.custom.pre_rules: 前置规则
 rules.custom.post_rules: 后置规则
 rules.custom.add_failed: 添加失败
 rules.builtin.restore_all: 恢复全部默认
-rules.builtin.previous: 上一页
-rules.builtin.next: 下一页
 rules.builtin.enabled: 已启用
 rules.builtin.disabled: 已禁用
 rules.builtin.toggle: 启用/禁用
 rules.builtin.edit: 编辑
 rules.builtin.restore: 恢复
 rules.builtin.empty: 暂无内置规则，请使用“恢复全部默认”初始化。
-rules.builtin.pager: "第 {{.Current}} / {{.TotalPages}} 页 · 共 {{.Total}} 条"
+
 rules.builtin.restore_confirm: 将重置所有内置规则，保留自定义规则。
 rules.builtin.editor_title: 编辑内置规则（Esc 取消）
 rules.builtin.rule: 规则
@@ -461,6 +465,16 @@ resources.kernel.delete_confirm: "彻底删除 v{{.Version}}？此操作无法�
 resources.delete_failed: "删除失败: {{.Error}}"
 resources.kernel.deleted: "已删除 v{{.Version}}"
 resources.refresh_failed: "刷新失败: {{.Error}}"
+resources.kernel.busy_loading_versions: "正在读取内核版本列表…"
+resources.kernel.busy_refreshing_versions: "正在从 GitHub 刷新版本列表…"
+resources.kernel.busy_downloading: "正在下载 v{{.Version}}…"
+resources.kernel.busy_activating: "正在切换到 v{{.Version}}…"
+resources.kernel.busy_deleting: "正在删除 v{{.Version}}…"
+resources.kernel.busy_importing: "正在扫描手动放置的内核…"
+resources.external.busy_loading: "正在读取资源状态…"
+resources.external.busy_downloading: "正在下载 {{.Name}}…"
+resources.external.busy_saving: "正在保存 {{.Name}} 下载地址…"
+resources.external.busy_scanning: "正在扫描本地 {{.Name}} 文件…"
 resources.kernel.refresh_first: 请先刷新版本列表
 resources.kernel.manual_scan_hint: 请先将已解压的 mihomo 可执行文件放置到指定路径，再扫描
 resources.external.refresh_status: 刷新状态

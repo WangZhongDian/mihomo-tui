@@ -215,7 +215,7 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 				if !ok {
 					// channel 关闭，刷完剩余退出
 					if len(pending) > 0 {
-						app.QueueUpdateDraw(func() {
+						appDo(app, func() {
 							batchAppendToView(pending)
 						})
 					}
@@ -232,7 +232,7 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 				copy(toFlush, pending)
 				pending = pending[:0]
 
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					// 同步更新内存日志缓存
 					for _, entry := range toFlush {
 						if len(logs) >= maxLogBuffer {

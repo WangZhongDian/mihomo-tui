@@ -53,11 +53,14 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 	refresh := widget.NewButton(kit.T("resources.kernel.refresh_versions"))
 	latest := widget.NewButton(kit.T("resources.kernel.update_latest"))
 	manualImport := widget.NewButton(kit.T("resources.kernel.scan_manual"))
+	// 版本列表首次加载与"刷新版本列表"都要访问 GitHub，几秒内没有反馈
+	// 用户会以为点空了。状态栏右侧挂一个转圈说明正在做什么。
+	busyInd := newBusyIndicator(app)
 	var versions []core.MihomoVersionInfo
 	var canManage bool
 	var manualPath string
 	busy := false
-	var load func()
+	var load func(showBusy bool)
 	var selectVersion func(row, col int)
 
 	setStatus := func(text string) { status.SetText(text) }
@@ -91,20 +94,22 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 				return
 			}
 			busy = true
+			busyInd.Begin(kit.T("resources.kernel.busy_importing"))
 			go func() {
+				defer busyInd.End()
 				client, err := core.GetIPCClient()
 				var imported *core.MihomoVersionInfo
 				if err == nil {
 					imported, err = client.IPCImportManualMihomo()
 				}
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					busy = false
 					if err != nil {
 						setStatus(" [red]●[-] " + kit.Tf("resources.kernel.scan_manual_failed", map[string]any{"Error": err.Error()}))
 						showManualHelp(version, downloadURL, err)
 					} else {
 						setStatus(" [green]●[-] " + kit.Tf("resources.kernel.manual_imported", map[string]any{"Version": imported.Version}))
-						load()
+						load(false)
 					}
 				})
 			}()
@@ -115,7 +120,11 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 	}
 
 	pollDownload := func(client *core.IPCClient, version string, row int, activate bool) {
+		// 下载可能持续几十秒，表格里的百分比之外再在状态栏给一个转圈，
+		// 保证用户切到别的列/滚动后仍知道后台在跑。
+		busyInd.Begin(kit.Tf("resources.kernel.busy_downloading", map[string]any{"Version": version}))
 		go func() {
+			defer busyInd.End()
 			var err error
 			for {
 				time.Sleep(250 * time.Millisecond)
@@ -124,7 +133,7 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 					err = e
 					break
 				}
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					text := "[yellow::b]" + kit.Tf("resources.kernel.download_percent", map[string]any{"Percent": p.Percent}) + "[-]"
 					if p.TotalBytes <= 0 && p.DownloadedBytes > 0 {
 						text = "[yellow::b]" + kit.Tf("resources.kernel.downloaded_size", map[string]any{"Size": core.FormatSize(p.DownloadedBytes)}) + "[-]"
@@ -149,34 +158,45 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 			if err == nil && activate {
 				err = client.IPCActivateMihomoVersion(version)
 			}
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				busy = false
 				if err != nil {
 					setStatus(" [red]●[-] " + kit.Tf("resources.operation_failed", map[string]any{"Error": err.Error()}))
 					showManualHelp(version, assetURL(version), err)
 				} else if activate {
 					setStatus(" [green]●[-] " + kit.Tf("resources.kernel.switched", map[string]any{"Version": version}))
-					load()
+					load(false)
 				} else {
 					setStatus(" [green]●[-] " + kit.Tf("resources.kernel.download_activate", map[string]any{"Version": version}))
-					load()
+					load(false)
 				}
 			})
 		}()
 	}
 
-	load = func() {
+	// load 重新读取版本列表。showBusy=true 时状态栏右侧显示转圈，
+	// 用于"用户主动点刷新"这类有明确等待预期的操作；操作完成后顺手重读
+	// 数据（下载/切换/删除成功后）则保持安静，不要再来一次转圈。
+	load = func(showBusy bool) {
+		if showBusy {
+			busyInd.Begin(kit.T("resources.kernel.busy_loading_versions"))
+		}
 		go func() {
+			defer func() {
+				if showBusy {
+					busyInd.End()
+				}
+			}()
 			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					setStatus(" [red]●[-] " + kit.Tf("resources.ipc_failed", map[string]any{"Error": err.Error()}))
 				})
 				return
 			}
 			info, infoErr := client.IPCGetDaemonInfo()
 			result, err := client.IPCGetMihomoVersions()
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if infoErr == nil {
 					canManage = info.CanManageMihomo
 					refresh.SetDisabled(!canManage)
@@ -260,16 +280,18 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 			}
 			busy = true
 			if v.Downloaded {
+				busyInd.Begin(kit.Tf("resources.kernel.busy_activating", map[string]any{"Version": v.Version}))
 				go func() {
+					defer busyInd.End()
 					err := client.IPCActivateMihomoVersion(v.Version)
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						busy = false
 						if err != nil {
 							setStatus(" [red]●[-] " + kit.Tf("resources.kernel.activate_failed", map[string]any{"Error": err.Error()}))
 						} else {
 							setStatus(" [green]●[-] " + kit.Tf("resources.kernel.switched", map[string]any{"Version": v.Version}))
 						}
-						load()
+						load(false)
 					})
 				}()
 			} else {
@@ -294,16 +316,18 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 					return
 				}
 				busy = true
+				busyInd.Begin(kit.Tf("resources.kernel.busy_deleting", map[string]any{"Version": v.Version}))
 				go func() {
+					defer busyInd.End()
 					err := client.IPCDeleteMihomoVersion(v.Version)
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						busy = false
 						if err != nil {
 							setStatus(" [red]●[-] " + kit.Tf("resources.delete_failed", map[string]any{"Error": err.Error()}))
 						} else {
 							setStatus(" [green]●[-] " + kit.Tf("resources.kernel.deleted", map[string]any{"Version": v.Version}))
 						}
-						load()
+						load(false)
 					})
 				}()
 			})
@@ -318,18 +342,20 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 			return
 		}
 		busy = true
+		busyInd.Begin(kit.T("resources.kernel.busy_refreshing_versions"))
 		go func() {
+			defer busyInd.End()
 			client, err := core.GetIPCClient()
 			if err == nil {
 				_, err = client.IPCRefreshMihomoVersions()
 			}
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				busy = false
 				if err != nil {
 					setStatus(" [red]●[-] " + kit.Tf("resources.refresh_failed", map[string]any{"Error": err.Error()}))
 					showManualHelp("", "", err)
 				}
-				load()
+				load(false)
 			})
 		}()
 	})
@@ -350,9 +376,14 @@ func newKernelResourceView(app *tview.Application) tview.Primitive {
 		showManualHelp("", "", fmt.Errorf("%s", kit.T("resources.kernel.manual_scan_hint")))
 	})
 	buttons := tview.NewFlex().AddItem(refresh, 0, 1, true).AddItem(latest, 0, 1, false).AddItem(manualImport, 0, 1, false)
-	root := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(meta, 3, 0, false).AddItem(table, 0, 1, true).AddItem(status, 1, 0, false).AddItem(buttons, 1, 0, false)
+	// 状态栏左侧是进度/结果文本，右侧是转圈与"正在做什么"。
+	statusBar := busyInd.Attach(tview.NewFlex().
+		AddItem(status, 0, 1, false))
+	root := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(meta, 3, 0, false).AddItem(table, 0, 1, true).AddItem(statusBar, 1, 0, false).AddItem(buttons, 1, 0, false)
 	modalHost.AddPage("kernel-content", root, true, true)
-	load()
+	// 构造期读取保持静默：页面还没显示，转圈也无从被看见，
+	// 而此刻往队列里塞更新会阻塞（测试里没有事件循环消费它）。
+	load(false)
 	return modalHost
 }
 
@@ -383,7 +414,10 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 	syncingURLs := false
 	var canManage bool
 	busy := map[string]bool{}
-	var load func()
+	// 外部资源页的读取（IPC 探测文件状态）与强制更新都可能要几秒，
+	// 同样在状态栏右侧给一个转圈。
+	busyInd := newBusyIndicator(app)
+	var load func(showBusy bool)
 
 	for _, key := range []string{"geoip", "geosite"} {
 		name := "GeoIP"
@@ -448,19 +482,21 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 				return
 			}
 			busy[key] = true
+			busyInd.Begin(kit.Tf("resources.external.busy_scanning", map[string]any{"Name": info.Name}))
 			go func() {
+				defer busyInd.End()
 				client, err := core.GetIPCClient()
 				if err == nil {
 					_, err = client.IPCScanExternalResource(key)
 				}
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					busy[key] = false
 					if err != nil {
 						status.SetText(" [red]●[-] " + kit.Tf("resources.external.scan_failed", map[string]any{"Error": err.Error()}))
 						showManualHelp(key, err)
 					} else {
 						status.SetText(" [green]●[-] " + kit.Tf("resources.external.manual_recognized", map[string]any{"Name": info.Name}))
-						load()
+						load(false)
 					}
 				})
 			}()
@@ -470,18 +506,26 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 		app.SetFocus(modal)
 	}
 
-	load = func() {
+	load = func(showBusy bool) {
+		if showBusy {
+			busyInd.Begin(kit.T("resources.external.busy_loading"))
+		}
 		go func() {
+			defer func() {
+				if showBusy {
+					busyInd.End()
+				}
+			}()
 			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					status.SetText(" [red]●[-] " + kit.Tf("resources.ipc_failed", map[string]any{"Error": err.Error()}))
 				})
 				return
 			}
 			info, infoErr := client.IPCGetDaemonInfo()
 			list, listErr := client.IPCCheckExternalResources()
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				canManage = infoErr == nil && info != nil && info.CanManageResources
 				for _, key := range []string{"geoip", "geosite"} {
 					saveButtons[key].SetDisabled(!canManage || busy[key])
@@ -533,20 +577,24 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 				return
 			}
 			busy[key] = true
+			saveButtons[key].SetBusy(true)
+			busyInd.Begin(kit.Tf("resources.external.busy_saving", map[string]any{"Name": key}))
 			value := inputs[key].GetText()
 			go func() {
+				defer busyInd.End()
+				defer saveButtons[key].SetBusy(false)
 				client, err := core.GetIPCClient()
 				if err == nil {
 					err = client.IPCSetExternalResourceURL(key, value)
 				}
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					busy[key] = false
 					if err != nil {
 						status.SetText(" [red]●[-] " + kit.Tf("resources.external.save_failed", map[string]any{"Error": err.Error()}))
 					} else {
 						status.SetText(" [green]●[-] " + kit.T("resources.external.saved"))
 					}
-					load()
+					load(false)
 				})
 			}()
 		})
@@ -555,22 +603,26 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 				return
 			}
 			busy[key] = true
+			updateButtons[key].SetBusy(true)
 			status.SetText(" [yellow]●[-] " + kit.Tf("resources.external.updating", map[string]any{"Name": key}))
+			busyInd.Begin(kit.Tf("resources.external.busy_downloading", map[string]any{"Name": key}))
 			go func() {
+				defer busyInd.End()
+				defer updateButtons[key].SetBusy(false)
 				client, err := core.GetIPCClient()
 				if err == nil {
 					_, err = client.IPCUpdateExternalResource(key)
 				}
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					busy[key] = false
 					if err != nil {
 						status.SetText(" [red]●[-] " + kit.Tf("resources.external.update_failed", map[string]any{"Error": err.Error()}))
-						load()
+						load(false)
 						showManualHelp(key, err)
 						return
 					}
 					status.SetText(" [green]●[-] " + kit.T("resources.external.updated"))
-					load()
+					load(false)
 				})
 			}()
 		})
@@ -597,12 +649,16 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 					return
 				}
 				busy[key] = true
+				resetButtons[key].SetBusy(true)
+				busyInd.Begin(kit.Tf("resources.external.busy_saving", map[string]any{"Name": resourceName}))
 				go func() {
+					defer busyInd.End()
+					defer resetButtons[key].SetBusy(false)
 					client, err := core.GetIPCClient()
 					if err == nil {
 						err = client.IPCSetExternalResourceURL(key, defaultURL)
 					}
-					app.QueueUpdateDraw(func() {
+					appDo(app, func() {
 						busy[key] = false
 						if err != nil {
 							status.SetText(" [red]●[-] " + kit.Tf("resources.external.restore_failed", map[string]any{"Error": err.Error()}))
@@ -613,7 +669,7 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 							syncingURLs = false
 							status.SetText(" [green]●[-] " + kit.Tf("resources.external.restored", map[string]any{"Name": resourceName}))
 						}
-						load()
+						load(false)
 					})
 				}()
 			})
@@ -622,13 +678,15 @@ func newExternalResourceView(app *tview.Application) tview.Primitive {
 			app.SetFocus(confirm)
 		})
 	}
-	refresh.SetSelectedFunc(load)
-	root := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(content, 0, 1, true).AddItem(status, 1, 0, false).AddItem(refresh, 1, 0, false)
+	refresh.SetSelectedFunc(func() { load(true) })
+	statusBar := busyInd.Attach(tview.NewFlex().
+		AddItem(status, 0, 1, false))
+	root := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(content, 0, 1, true).AddItem(statusBar, 1, 0, false).AddItem(refresh, 1, 0, false)
 	modalHost.AddPage("external-content", root, true, true)
 	// modalHost is the primitive selected by the resource-page tab. Delegate
 	// initial and restored focus to the first URL field so it is immediately
 	// editable; tview otherwise leaves focus on Pages, which consumes no text.
 	modalHost.Focus(func(_ tview.Primitive) { app.SetFocus(inputs["geoip"]) })
-	load()
+	load(false)
 	return modalHost
 }

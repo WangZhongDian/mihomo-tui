@@ -81,11 +81,36 @@ func NewRulesPage(app *tview.Application) tview.Primitive {
 
 // newRulesListPage 创建规则列表页面
 func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitive {
+	page, _ := newRulesListPageWithReload(app, pages)
+	return page
+}
+
+// rulesListPage 暴露规则列表页的内部状态，供测试验证滚动保持不变。
+//
+// 存在的理由：这个页面有一个「每 10 秒后台刷新」的定时器，历史上它走的是
+// 「用户改过滤条件」的路径，那条路径会重置 scrollTop，导致用户每隔几秒就被
+// 弹回顶部。要锁住这个回归，测试必须能（1）注入规则数据、（2）读回滚动位置。
+// 生产代码只通过 newRulesListPage 使用它，不感知这个类型。
+type rulesListPage struct {
+	Primitive tview.Primitive
+	// Reload 模拟一次后台同步：把新规则灌进去并原地刷新。
+	Reload func(rules []core.Rule)
+	// ScrollTop 返回当前滚动位置（第几行）。
+	ScrollTop func() int
+}
+
+// newRulesListPageWithReload 构造规则列表页，并返回后台刷新入口与滚动位置读取器。
+func newRulesListPageWithReload(app *tview.Application, pages *tview.Pages) (tview.Primitive, *rulesListPage) {
 	allRules := []core.Rule{}
 	filteredRules := []core.Rule{}
 
-	currentPage := 0
-	maxPerPage := 10
+	// 表格自身支持滚动（rowOffset），这里只补一条 1 列宽的滚动条：
+	// tview 的 Table 没有独立滚动条控件，且它的 trackEnd 逻辑会在
+	// 「剩余行数不足一屏」时吸附到底部，行为不符合「停在用户滚到的位置」。
+	// 因此滚动位置完全由我们自己维护，写回 table.SetOffset。
+	scrollTop := 0
+	visibleRows := 10 // 由绘制函数按实际高度修正
+	var updateStatus func()
 
 	inputField := tview.NewInputField().
 		SetPlaceholder(" " + kit.T("rules.filter.placeholder")).
@@ -105,46 +130,45 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 		SetSelectable(true, false).
 		SetSeparator(' ')
 
-	prevBtn := widget.NewButton("<")
-	nextBtn := widget.NewButton(">")
-	pageInfo := tview.NewTextView().
-		SetTextAlign(tview.AlignCenter).
-		SetDynamicColors(true)
+	statusBar := tview.NewTextView().
+		SetDynamicColors(true).
+		SetText("")
 
 	bottomBar := tview.NewFlex().
-		AddItem(prevBtn, prevBtn.MinWidth(), 0, true).
-		AddItem(pageInfo, 12, 0, false).
-		AddItem(nextBtn, nextBtn.MinWidth(), 0, true)
+		AddItem(statusBar, 0, 1, false)
 
-	totalPages := func() int {
-		n := len(filteredRules)
-		if n == 0 {
-			return 1
+	pageInfoLen := func() int { return len(filteredRules) }
+
+	// clampScrollTop 收敛滚动位置并写回表格。
+	//
+	// 表格共 len(filteredRules)+1 行（含表头），可视 visibleRows 行，
+	// 因此最大偏移是「总行数 - 可视行数」。这一步同时兜住「数据骤减」：
+	// 连接/规则从 200 条掉到 10 条时，若偏移仍停在 190，用户会看到一片空白。
+	clampScrollTop := func() {
+		total := pageInfoLen() + 1
+		maxTop := max(total-visibleRows, 0)
+		if scrollTop > maxTop {
+			scrollTop = maxTop
 		}
-		return (n + maxPerPage - 1) / maxPerPage
+		if scrollTop < 0 {
+			scrollTop = 0
+		}
+		table.SetOffset(scrollTop, 0)
 	}
 
 	var refreshTable func()
 	refreshTable = func() {
 		table.Clear()
-		tp := totalPages()
-		if currentPage >= tp {
-			currentPage = tp - 1
-		}
-		if currentPage < 0 {
-			currentPage = 0
-		}
-		start := currentPage * maxPerPage
-		end := min(start+maxPerPage, len(filteredRules))
 		countInfo.SetText(fmt.Sprintf(" %d / %d ", len(filteredRules), len(allRules)))
-		pageInfo.SetText(fmt.Sprintf(" %d / %d ", currentPage+1, tp))
+		// 表头固定在首行（SetFixed 未启用，这里靠 Table 的行偏移自然滚走，
+		// 因此把表头当作普通首行，滚动后不再重复绘制）。
 		table.SetCell(0, 0, tview.NewTableCell(" # ").SetTextColor(kit.ColorAccentAlt).SetAttributes(tcell.AttrBold).SetAlign(tview.AlignCenter))
 		table.SetCell(0, 1, tview.NewTableCell(" "+kit.T("rules.column.rule")+" ").SetTextColor(kit.ColorAccentAlt).SetAttributes(tcell.AttrBold))
 		table.SetCell(0, 2, tview.NewTableCell(" "+kit.T("rules.column.type")+" ").SetTextColor(kit.ColorAccentAlt).SetAttributes(tcell.AttrBold))
 		table.SetCell(0, 3, tview.NewTableCell(" "+kit.T("rules.column.policy")+" ").SetTextColor(kit.ColorAccentAlt).SetAttributes(tcell.AttrBold))
-		for i := start; i < end; i++ {
+		for i := range filteredRules {
 			r := filteredRules[i]
-			row := i - start + 1
+			row := i + 1
 			idxCell := tview.NewTableCell(fmt.Sprintf(" %d ", i+1)).SetAlign(tview.AlignCenter)
 			contentCell := tview.NewTableCell(" " + r.Content)
 			typeCell := tview.NewTableCell(r.Type).SetTextColor(kit.ColorMuted)
@@ -165,9 +189,35 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 		if len(filteredRules) == 0 {
 			table.SetCell(1, 1, tview.NewTableCell(" "+kit.T("rules.empty.no_match")+" ").SetTextColor(kit.ColorMuted))
 		}
+		clampScrollTop()
+		updateStatus()
 	}
 
-	filter := func(keyword string) {
+	// updateStatus 显示可视范围（换算见 tableScrollStatus）。
+	updateStatus = func() {
+		total := len(filteredRules)
+		start, end := tableScrollStatus(scrollTop, visibleRows, total)
+		statusBar.SetText(fmt.Sprintf(kit.T("rules.scroll_status"), start, end, total))
+	}
+
+	// 滚动条读取表格实际偏移，避免自己再维护第二份状态。
+	scrollBar := widget.NewScrollBar(
+		func() (total, top, height int) {
+			// total 含表头行；height 含表头占用的 1 行。
+			return len(filteredRules) + 1, scrollTop, visibleRows
+		},
+		func(top int) {
+			scrollTop = top
+			clampScrollTop()
+			updateStatus()
+		},
+	)
+
+	// applyFilter 按关键字重建 filteredRules。
+	//
+	// 是否重置滚动位置由调用方决定：用户改过滤条件时应回到顶部（结果集变了），
+	// 但后台定时刷新只是同一份数据换了内容，不能把用户的滚动位置冲掉。
+	applyFilter := func(keyword string) {
 		lower := strings.ToLower(keyword)
 		if lower == "" {
 			filteredRules = make([]core.Rule, len(allRules))
@@ -182,7 +232,24 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 				}
 			}
 		}
-		currentPage = 0
+	}
+
+	// filter 是「用户主动改过滤条件」的入口：结果集变了，回到顶部合理。
+	filter := func(keyword string) {
+		applyFilter(keyword)
+		scrollTop = 0
+		refreshTable()
+	}
+
+	// refreshFromServer 拉取最新规则并原地刷新。
+	//
+	// 这是每 10 秒执行一次的后台同步：规则内容和数量基本不变，
+	// 用户可能正滚到第 200 条查看。因此这里**不能**重置 scrollTop，
+	// 也不能走 filter()——否则每次轮询都会把视口弹回顶部。
+	// 滚动位置只需在条目变少时收敛（clampScrollTop 已处理）。
+	refreshFromServer := func(rules []core.Rule) {
+		allRules = rules
+		applyFilter(inputField.GetText())
 		refreshTable()
 	}
 
@@ -190,32 +257,41 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 		filter(text)
 	})
 
-	prevBtn.SetSelectedFunc(func() {
-		if currentPage > 0 {
-			currentPage--
-			refreshTable()
-		}
-	})
-
-	nextBtn.SetSelectedFunc(func() {
-		if currentPage < totalPages()-1 {
-			currentPage++
-			refreshTable()
-		}
-	})
+	scrollArea := tview.NewFlex().
+		AddItem(table, 0, 1, false).
+		AddItem(scrollBar, 1, 0, false)
 
 	page := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(toolbar, 3, 0, true).
-		AddItem(table, 0, 1, true).
+		AddItem(scrollArea, 0, 1, true).
 		AddItem(bottomBar, 1, 0, true)
+
+	// 滚轮：表格自己也处理滚轮（改 rowOffset），会把我们的 scrollTop 顶掉。
+	// 统一挂到页面级并消费事件，让两个来源只有一个权威状态。
+	page.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		switch action {
+		case tview.MouseScrollUp, tview.MouseScrollDown:
+			delta := 1
+			if action == tview.MouseScrollUp {
+				delta = -1
+			}
+			scrollTop += delta
+			clampScrollTop()
+			updateStatus()
+			return tview.MouseConsumed, nil
+		}
+		return action, event
+	})
 
 	lastHeight := 0
 	page.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
-		available := max(height-5, 1)
-		if height != lastHeight || available != maxPerPage {
+		// toolbar 3 行 + bottomBar 1 行 = 4 行固定开销。
+		rows := max(height-4, 2)
+		if height != lastHeight || rows != visibleRows {
 			lastHeight = height
-			maxPerPage = available
-			refreshTable()
+			visibleRows = rows
+			clampScrollTop()
+			updateStatus()
 		}
 		return x, y, width, height
 	})
@@ -230,8 +306,11 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 			if err != nil {
 				return
 			}
-			allRules = rules
-			filter(inputField.GetText())
+			// 关键：必须回到 UI 线程再改视图状态。这里直接调用会与绘制、
+			// 与用户操作并发读写 filteredRules/scrollTop，属于数据竞争。
+			appDo(app, func() {
+				refreshFromServer(rules)
+			})
 		}
 		load()
 		ticker := time.NewTicker(10 * time.Second)
@@ -242,7 +321,11 @@ func newRulesListPage(app *tview.Application, pages *tview.Pages) tview.Primitiv
 	}()
 
 	refreshTable()
-	return page
+	return page, &rulesListPage{
+		Primitive: page,
+		Reload:    refreshFromServer,
+		ScrollTop: func() int { return scrollTop },
+	}
 }
 
 // newRuleProviderPage 创建规则订阅页面
@@ -269,10 +352,10 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 	}
 	reloadRps()
 
-	currentPage := 0
-	maxPerPage := 4
-	cardHeight := 8 // 3行内容 + 3个按钮 + 2个间隔 + 边框
-	selectedRp := 0
+	// 视图状态：连续滚动 + 按标识记录的焦点（与订阅页同一套模型）。
+	state := &listViewState{}
+	visibleRows := 3 // 可视区能放下的卡片行数，由绘制函数按终端高度修正
+	cardHeight := 8  // 3行内容 + 3个按钮 + 2个间隔 + 边框
 
 	urlInput := tview.NewInputField().
 		SetPlaceholder(" " + kit.T("rules.provider.url_placeholder")).
@@ -299,37 +382,33 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 
 	listFlex := tview.NewFlex().SetDirection(tview.FlexRow)
 
-	prevBtn := widget.NewButton("<")
-	nextBtn := widget.NewButton(">")
-	pageInfo := tview.NewTextView().
-		SetTextAlign(tview.AlignCenter).
-		SetDynamicColors(true)
-
 	statusBar := tview.NewTextView().
 		SetDynamicColors(true).
 		SetText("")
 
-	bottomBar := tview.NewFlex().
-		AddItem(prevBtn, prevBtn.MinWidth(), 0, false).
-		AddItem(pageInfo, 12, 0, false).
-		AddItem(nextBtn, nextBtn.MinWidth(), 0, false).
-		AddItem(statusBar, 0, 1, false)
-
-	totalPages := func() int {
-		if len(ruleProviders) == 0 {
-			return 1
-		}
-		return (len(ruleProviders) + maxPerPage - 1) / maxPerPage
-	}
-
-	updatePager := func() {
-		tp := totalPages()
-		pageInfo.SetText(fmt.Sprintf(" %d / %d ", currentPage+1, tp))
-	}
-
+	// 先声明闭包变量，避免循环引用（滚动条回调会用到 refreshCards）。
 	refreshRp := func(idx int) {}
 	deleteRp := func(idx int) {}
 	refreshCards := func() {}
+	var refreshCardsForce func(force bool)
+	var ruleProviderCardText func(rp *core.RuleProviderSubscription) string
+
+	// 滚动条独立占一列，卡片宽度计算不必为它让位。
+	scrollBar := widget.NewScrollBar(
+		func() (total, top, height int) {
+			return len(ruleProviders), state.scrollTop, visibleRows
+		},
+		func(top int) {
+			state.scrollTo(top, visibleRows, ruleProviderKeys(ruleProviders))
+			refreshCards()
+		},
+	)
+	scrollArea := tview.NewFlex().
+		AddItem(listFlex, 0, 1, false).
+		AddItem(scrollBar, 1, 0, false)
+
+	bottomBar := tview.NewFlex().
+		AddItem(statusBar, 0, 1, false)
 
 	refreshRp = func(idx int) {
 		if idx < 0 || idx >= len(ruleProviders) {
@@ -339,15 +418,15 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		go func() {
 			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() { showModal(kit.T("rules.provider.refresh_failed"), err.Error()) })
+				appDo(app, func() { showModal(kit.T("rules.provider.refresh_failed"), err.Error()) })
 				return
 			}
 			if err := client.IPCRefreshRuleProvider(name); err != nil {
-				app.QueueUpdateDraw(func() { showModal(kit.T("rules.provider.refresh_failed"), err.Error()) })
+				appDo(app, func() { showModal(kit.T("rules.provider.refresh_failed"), err.Error()) })
 				return
 			}
 			cfg2, err := client.IPCGetConfig()
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if err != nil {
 					showModal(kit.T("rules.provider.refresh_sync_failed"), err.Error())
 					return
@@ -370,60 +449,73 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		go func() {
 			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					showModal(kit.T("rules.provider.delete_failed"), err.Error())
 				})
 				return
 			}
 			if err := client.IPCDeleteRuleProvider(name); err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					showModal(kit.T("rules.provider.delete_failed"), err.Error())
 				})
 				return
 			}
 			cfg2, _ := client.IPCGetConfig()
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if cfg2 != nil {
 					cfg = cfg2
 					core.SyncConfigFromServer(cfg2)
 					core.ResetMihomoAPI()
 				}
 				reloadRps()
-				if selectedRp >= len(ruleProviders) && len(ruleProviders) > 0 {
-					selectedRp = len(ruleProviders) - 1
-				}
+				// 焦点按标识记录，normalize 会把它收敛到真实存在的条目上，
+				// 无需再手动修正下标。
 				refreshCards()
 			})
 		}()
 	}
 
-	refreshCards = func() {
+	// refreshCards 重绘规则订阅列表。
+	//
+	// 连续滚动：只构建可视区内的卡片；force=false 时先比较渲染签名，
+	// 内容与滚动位置完全一致则直接返回，避免闪烁与无谓的控件重建。
+	refreshCardsForce = func(force bool) {
+		keys := ruleProviderKeys(ruleProviders)
+		state.normalize(keys)
+		state.clampScroll(len(ruleProviders), visibleRows)
+
+		start := state.scrollTop
+		end := min(start+visibleRows, len(ruleProviders))
+
+		texts := make([]string, 0, end-start)
+		for i := start; i < end; i++ {
+			texts = append(texts, ruleProviderCardText(&ruleProviders[i]))
+		}
+		sig := listSignature(texts, state.scrollTop, visibleRows, state.cursorKey)
+		if !force && sig == state.lastSig {
+			return
+		}
+		state.lastSig = sig
+
 		listFlex.Clear()
-		tp := totalPages()
-		if currentPage >= tp {
-			currentPage = tp - 1
+
+		if len(ruleProviders) == 0 {
+			empty := tview.NewTextView().
+				SetTextAlign(tview.AlignCenter).
+				SetText("\n" + kit.T("rules.provider.empty"))
+			listFlex.AddItem(empty, 0, 1, false)
+			statusBar.SetText(fmt.Sprintf(kit.T("rules.scroll_status"), 0, 0, 0))
+			return
 		}
-		if currentPage < 0 {
-			currentPage = 0
-		}
-		start := currentPage * maxPerPage
-		end := min(start+maxPerPage, len(ruleProviders))
+
+		statusBar.SetText(fmt.Sprintf(kit.T("rules.scroll_status"), start+1, end, len(ruleProviders)))
+
 		for i := start; i < end; i++ {
 			idx := i
 			rp := &ruleProviders[idx]
-			pg := rp.ProxyGroup
-			if pg == "" {
-				pg = "Auto"
-			}
-			statusText := "[green]" + kit.T("rules.provider.last_refresh_success") + "[-]"
-			if rp.LastError != "" {
-				statusText = "[red]" + kit.Tf("rules.provider.last_refresh_failed", map[string]any{"Error": core.RedactURLInText(rp.LastError)}) + "[-]"
-			}
-			infoText := kit.Tf("rules.provider.details", map[string]any{
-				"Name": rp.Name, "Behavior": rp.Behavior, "Format": rp.Format, "Interval": rp.Interval,
-				"URL": core.RedactURL(rp.URL), "UpdatedAt": rp.UpdatedAt, "Policy": pg, "Status": statusText,
-			})
-			info := tview.NewTextView().SetText(infoText).SetDynamicColors(true)
+			focused := state.cursorKey == ruleProviderKey(rp)
+
+			info := tview.NewTextView().SetText(texts[i-start]).SetDynamicColors(true)
 			refreshBtn := widget.NewButton("↻")
 			refreshBtn.SetSelectedFunc(func() {
 				refreshRp(idx)
@@ -459,12 +551,12 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 								}
 							})
 							if err != nil {
-								app.QueueUpdateDraw(func() {
+								appDo(app, func() {
 									showModal(kit.T("rules.save_failed"), err.Error())
 								})
 								return
 							}
-							app.QueueUpdateDraw(func() {
+							appDo(app, func() {
 								reloadRps()
 								refreshCards()
 								showModal(kit.T("rules.provider.update_success"), kit.Tf("rules.provider.policy_set", map[string]any{"Policy": buttonLabel}))
@@ -473,7 +565,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 					})
 				pages.AddPage("policy_modal", modal, true, true)
 			})
-			// 按钮纵向堆叠：固定 1 行高度 + 1 行间隔，宽度由外层 8 列决定，
+			// 按钮纵向堆叠：固定 1 行高度 + 1 行间隔，宽度由外层列宽决定，
 			// 胶囊在其中按文字长度居中。
 			btnFlex := tview.NewFlex().SetDirection(tview.FlexRow).
 				AddItem(refreshBtn, 1, 0, true).
@@ -483,36 +575,37 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				AddItem(policyBtn, 1, 0, true)
 			card := tview.NewFlex().
 				AddItem(info, 0, 1, false).
-				AddItem(btnFlex, 8, 0, true)
+				AddItem(btnFlex, ruleProviderButtonColumnWidth(), 0, true)
 			card.SetBorder(true)
-			if idx == selectedRp {
+			// 高亮：焦点用强调色粗边框，只表达「当前落点」。
+			if focused {
 				card.SetBorderColor(kit.ColorAccent)
 				card.SetBorderAttributes(tcell.AttrBold)
 			}
 			listFlex.AddItem(card, cardHeight, 0, false)
 		}
-		if len(ruleProviders) == 0 {
-			empty := tview.NewTextView().
-				SetTextAlign(tview.AlignCenter).
-				SetText("\n" + kit.T("rules.provider.empty"))
-			listFlex.AddItem(empty, 0, 1, false)
-		}
-		updatePager()
 	}
+	refreshCards = func() { refreshCardsForce(false) }
 
-	prevBtn.SetSelectedFunc(func() {
-		if currentPage > 0 {
-			currentPage--
-			refreshCards()
+	// ruleProviderCardText 生成一张规则订阅卡片的正文。
+	// 抽成函数是为了让渲染签名能直接复用这段文本。
+	//
+	// 名称/URL/策略组名都来自外部，含 `[HK]` 之类的方括号时必须转义，
+	// 否则会被 tview 当成样式标签吞掉或把后续文字叠在一起。
+	ruleProviderCardText = func(rp *core.RuleProviderSubscription) string {
+		pg := rp.ProxyGroup
+		if pg == "" {
+			pg = "Auto"
 		}
-	})
-
-	nextBtn.SetSelectedFunc(func() {
-		if currentPage < totalPages()-1 {
-			currentPage++
-			refreshCards()
+		statusText := "[green]" + kit.T("rules.provider.last_refresh_success") + "[-]"
+		if rp.LastError != "" {
+			statusText = "[red]" + kit.Tf("rules.provider.last_refresh_failed", map[string]any{"Error": core.RedactURLInText(rp.LastError)}) + "[-]"
 		}
-	})
+		return kit.Tf("rules.provider.details", map[string]any{
+			"Name": kit.SanitizeDisplayText(rp.Name), "Behavior": rp.Behavior, "Format": rp.Format, "Interval": rp.Interval,
+			"URL": core.RedactURL(rp.URL), "UpdatedAt": rp.UpdatedAt, "Policy": pg, "Status": statusText,
+		})
+	}
 
 	importBtn.SetSelectedFunc(func() {
 		url := strings.TrimSpace(urlInput.GetText())
@@ -535,7 +628,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		go func() {
 			client, err := core.GetIPCClient()
 			if err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					showModal(kit.T("rules.provider.import_failed"), err.Error())
 				})
 				return
@@ -546,13 +639,13 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				ProxyGroup: proxyGroup,
 			}
 			if err := client.IPCImportRuleProvider(req); err != nil {
-				app.QueueUpdateDraw(func() {
+				appDo(app, func() {
 					showModal(kit.T("rules.provider.import_failed"), err.Error())
 				})
 				return
 			}
 			cfg2, _ := client.IPCGetConfig()
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if cfg2 != nil {
 					cfg = cfg2
 					core.SyncConfigFromServer(cfg2)
@@ -560,7 +653,8 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				}
 				reloadRps()
 				urlInput.SetText("")
-				currentPage = totalPages() - 1
+				// 新导入的规则订阅在末尾：焦点与视口一起带过去。
+				state.focusLast(ruleProviderKeys(ruleProviders), visibleRows)
 				refreshCards()
 				showModal(kit.T("rules.provider.import_success"), kit.Tf("rules.provider.imported", map[string]any{"Name": ruleProviders[len(ruleProviders)-1].Name}))
 			})
@@ -569,60 +663,146 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 
 	page := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(toolbar, 3, 0, false).
-		AddItem(listFlex, 0, 1, false).
+		AddItem(nil, 1, 0, false).
+		AddItem(scrollArea, 0, 1, false).
+		AddItem(nil, 1, 0, false).
 		AddItem(bottomBar, 1, 0, false)
 
+	// 页面级键盘捕获：与代理页/订阅页同一套语义——
+	// 方向键/翻页/Home/End 移动焦点并让视口跟随，Enter 刷新该规则订阅。
 	page.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if app.GetFocus() != page {
 			return event
 		}
-		total := len(ruleProviders)
+		keys := ruleProviderKeys(ruleProviders)
 		switch event.Key() {
 		case tcell.KeyTab:
 			app.SetFocus(urlInput)
 			return nil
 		case tcell.KeyDown:
-			if selectedRp < total-1 {
-				selectedRp++
-				if selectedRp >= (currentPage+1)*maxPerPage {
-					currentPage++
-				}
+			if state.moveBy(1, visibleRows, keys) {
 				refreshCards()
 			}
 			return nil
 		case tcell.KeyUp:
-			if selectedRp > 0 {
-				selectedRp--
-				if selectedRp < currentPage*maxPerPage {
-					currentPage--
+			if state.moveBy(-1, visibleRows, keys) {
+				refreshCards()
+			}
+			return nil
+		case tcell.KeyPgDn:
+			moved := false
+			for i := 0; i < visibleRows; i++ {
+				if !state.moveBy(1, visibleRows, keys) {
+					break
 				}
+				moved = true
+			}
+			if moved {
+				refreshCards()
+			}
+			return nil
+		case tcell.KeyPgUp:
+			moved := false
+			for i := 0; i < visibleRows; i++ {
+				if !state.moveBy(-1, visibleRows, keys) {
+					break
+				}
+				moved = true
+			}
+			if moved {
+				refreshCards()
+			}
+			return nil
+		case tcell.KeyHome:
+			if len(keys) > 0 {
+				state.cursorKey, state.cursorIdx, state.scrollTop = keys[0], 0, 0
+				refreshCards()
+			}
+			return nil
+		case tcell.KeyEnd:
+			if len(keys) > 0 {
+				state.focusLast(keys, visibleRows)
 				refreshCards()
 			}
 			return nil
 		case tcell.KeyEnter:
-			if selectedRp >= 0 && selectedRp < total {
-				refreshRp(selectedRp)
+			if idx := state.focusIndex(keys); idx >= 0 {
+				refreshRp(idx)
 			}
 			return nil
 		}
 		return event
 	})
 
+	// 滚轮滚动：与键盘 ↓/↑ 走同一条路径。
+	page.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		switch action {
+		case tview.MouseScrollUp, tview.MouseScrollDown:
+			delta := 1
+			if action == tview.MouseScrollUp {
+				delta = -1
+			}
+			if state.moveBy(delta, visibleRows, ruleProviderKeys(ruleProviders)) {
+				refreshCards()
+			}
+			// 始终消费：否则事件会漏给内层控件造成二次滚动。
+			return tview.MouseConsumed, nil
+		}
+		return action, event
+	})
+
 	lastHeight := 0
 	page.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
-		available := max(height-4, cardHeight)
-		perPage := max(available/cardHeight, 1)
-		if height != lastHeight || perPage != maxPerPage {
+		// toolbar 3 行 + 上下各 1 行空隙 + bottomBar 1 行 = 6 行固定开销。
+		available := max(height-6, cardHeight)
+		rows := max(available/cardHeight, 1)
+		if height != lastHeight || rows != visibleRows {
 			lastHeight = height
-			maxPerPage = perPage
-			refreshCards()
+			visibleRows = rows
+			// 尺寸变化会改变渲染签名，必须强制重绘。
+			refreshCardsForce(true)
 		}
-		statusBar.SetText(" " + kit.Tf("rules.provider.pager", map[string]any{"Total": len(ruleProviders), "PerPage": maxPerPage}) + " ")
 		return x, y, width, height
 	})
 
-	refreshCards()
+	refreshCardsForce(true)
 	return page
+}
+
+// builtInRuleKeys 用规则 ID 作为帧内标识。
+//
+// ID 在内置规则里唯一且不随排序变化，因此「上移/下移」后焦点仍跟着
+// 同一条规则走，而不是跟着下标走（下标会在交换后指向别的规则）。
+func builtInRuleKeys(cfg *core.Config) []string {
+	keys := make([]string, len(cfg.BuiltInRules))
+	for i := range cfg.BuiltInRules {
+		keys[i] = cfg.BuiltInRules[i].ID
+	}
+	return keys
+}
+
+// ruleProviderKey 返回规则订阅的稳定标识（名称在其内部唯一）。
+func ruleProviderKey(rp *core.RuleProviderSubscription) string {
+	return rp.Name
+}
+
+// ruleProviderKeys 提取整份列表的标识，供滚动状态使用。
+func ruleProviderKeys(rps []core.RuleProviderSubscription) []string {
+	keys := make([]string, len(rps))
+	for i := range rps {
+		keys[i] = ruleProviderKey(&rps[i])
+	}
+	return keys
+}
+
+// ruleProviderButtonColumnWidth 返回规则订阅卡片右侧按钮区的列宽。
+// 按当前语言下最宽的按钮计算，避免切换语言后截断。
+func ruleProviderButtonColumnWidth() int {
+	width := 0
+	for _, label := range []string{"↻", "✕", kit.T("rules.column.policy")} {
+		width = max(width, widget.NewButton(label).MinWidth())
+	}
+	return width
 }
 
 type customRuleType struct {
@@ -720,7 +900,7 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 	commit := func(change func(*core.Config)) {
 		go func() {
 			_, err := core.MutateServerConfig(change)
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if err != nil {
 					widget.ShowAlertModal(app, pages, kit.T("rules.save_failed"), err.Error())
 					return
@@ -810,20 +990,42 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 // newBuiltInRulesPage exposes enabled state, priority and editable built-in settings.
 // Flex itself is not scrollable, so cards are explicitly paginated to keep every rule reachable.
 func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primitive {
-	// 每个卡片占 4 行；实际每页数由页面可用高度在 Draw 时计算。
-	perPage := 1
+	// 视图状态：连续滚动 + 按标识记录的焦点（与订阅页同一套模型）。
+	state := &listViewState{}
+	visibleRows := 3 // 可视区能放下的卡片行数，由绘制函数按终端高度修正
+	cardHeight := 4  // 每张卡片占 4 行（2 行内容 + 边框）
 	lastHeight := 0
+
 	list := tview.NewFlex().SetDirection(tview.FlexRow)
 	restoreAll := widget.NewButton(kit.T("rules.builtin.restore_all"))
-	prev := widget.NewButton(kit.T("rules.builtin.previous"))
-	next := widget.NewButton(kit.T("rules.builtin.next"))
-	pageInfo := tview.NewTextView().SetTextAlign(tview.AlignCenter)
-	currentPage := 0
+
+	statusBar := tview.NewTextView().
+		SetDynamicColors(true).
+		SetText("")
+
 	refresh := func() {}
+	var refreshForce func(force bool)
+	var builtInKeys func(cfg *core.Config) []string
+
+	// 滚动条独立占一列，卡片宽度计算不必为它让位。
+	scrollBar := widget.NewScrollBar(
+		func() (total, top, height int) {
+			cfg := core.GlobalConfig()
+			return len(cfg.BuiltInRules), state.scrollTop, visibleRows
+		},
+		func(top int) {
+			state.scrollTo(top, visibleRows, builtInKeys(core.GlobalConfig()))
+			refresh()
+		},
+	)
+	scrollArea := tview.NewFlex().
+		AddItem(list, 0, 1, false).
+		AddItem(scrollBar, 1, 0, false)
+
 	commit := func(change func(*core.Config)) {
 		go func() {
 			_, err := core.MutateServerConfig(change)
-			app.QueueUpdateDraw(func() {
+			appDo(app, func() {
 				if err != nil {
 					widget.ShowAlertModal(app, pages, kit.T("rules.save_failed"), err.Error())
 					return
@@ -832,36 +1034,72 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			})
 		}()
 	}
-	refresh = func() {
-		cfg := core.GlobalConfig()
-		totalPages := max((len(cfg.BuiltInRules)+perPage-1)/perPage, 1)
-		if currentPage >= totalPages {
-			currentPage = totalPages - 1
+
+	builtInKeys = builtInRuleKeys
+
+	// builtInCardText 生成一张内置规则卡片的正文。
+	// 抽成函数是为了让渲染签名能直接复用它（正文没变就不重绘）。
+	builtInCardText := func(e core.BuiltInRule) string {
+		stateText := kit.T("rules.builtin.enabled")
+		if !e.Enabled {
+			stateText = kit.T("rules.builtin.disabled")
 		}
-		start, end := currentPage*perPage, min((currentPage+1)*perPage, len(cfg.BuiltInRules))
+		summary := e.Rule
+		if e.Kind == core.BuiltInRuleProvider {
+			summary = fmt.Sprintf("%s → %s", e.URL, e.ProxyGroup)
+		}
+		if e.Kind == core.BuiltInRuleMatch {
+			summary = "MATCH," + e.ProxyGroup
+		}
+		// 名称/URL/策略组名都来自用户输入，可能含 `[HK]` 之类的方括号：
+		// 不转义会被 tview 当作样式标签，导致文字被吞或后续内容叠在一起。
+		return fmt.Sprintf(
+			"[%s] %s · %s\n%s",
+			stateText,
+			kit.SanitizeDisplayText(e.Name),
+			kit.SanitizeDisplayText(string(e.Kind)),
+			kit.SanitizeDisplayText(summary),
+		)
+	}
+
+	// refreshForce 重绘内置规则列表。
+	//
+	// 连续滚动：只构建可视区内的卡片；force=false 时先比较渲染签名，
+	// 内容与滚动位置完全一致则直接返回。
+	refreshForce = func(force bool) {
+		cfg := core.GlobalConfig()
+		keys := builtInKeys(cfg)
+		state.normalize(keys)
+		state.clampScroll(len(cfg.BuiltInRules), visibleRows)
+
+		start := state.scrollTop
+		end := min(start+visibleRows, len(cfg.BuiltInRules))
+
+		texts := make([]string, 0, end-start)
+		for i := start; i < end; i++ {
+			texts = append(texts, builtInCardText(cfg.BuiltInRules[i]))
+		}
+		sig := listSignature(texts, state.scrollTop, visibleRows, state.cursorKey)
+		if !force && sig == state.lastSig {
+			return
+		}
+		state.lastSig = sig
+
 		list.Clear()
+
+		if len(cfg.BuiltInRules) == 0 {
+			list.AddItem(tview.NewTextView().SetText(kit.T("rules.builtin.empty")), 0, 1, false)
+			statusBar.SetText(fmt.Sprintf(kit.T("rules.scroll_status"), 0, 0, 0))
+			return
+		}
+
+		statusBar.SetText(fmt.Sprintf(kit.T("rules.scroll_status"), start+1, end, len(cfg.BuiltInRules)))
+
 		for i := start; i < end; i++ {
 			idx, e := i, cfg.BuiltInRules[i]
-			state := kit.T("rules.builtin.enabled")
-			if !e.Enabled {
-				state = kit.T("rules.builtin.disabled")
-			}
-			summary := e.Rule
-			if e.Kind == core.BuiltInRuleProvider {
-				summary = fmt.Sprintf("%s → %s", e.URL, e.ProxyGroup)
-			}
-			if e.Kind == core.BuiltInRuleMatch {
-				summary = "MATCH," + e.ProxyGroup
-			}
-			// 名称/URL/策略组名都来自用户输入，可能含 `[HK]` 之类的方括号：
-			// 不转义会被 tview 当作样式标签，导致文字被吞或后续内容叠在一起。
-			text := tview.NewTextView().SetDynamicColors(true).SetText(fmt.Sprintf(
-				"[%s] %s · %s\n%s",
-				state,
-				kit.SanitizeDisplayText(e.Name),
-				kit.SanitizeDisplayText(string(e.Kind)),
-				kit.SanitizeDisplayText(summary),
-			))
+			focused := state.cursorKey == e.ID
+
+			text := tview.NewTextView().SetDynamicColors(true).SetText(texts[i-start])
 			toggle, edit, reset := widget.NewButton(kit.T("rules.builtin.toggle")), widget.NewButton(kit.T("rules.builtin.edit")), widget.NewButton(kit.T("rules.builtin.restore"))
 			up, down := widget.NewButton("↑"), widget.NewButton("↓")
 			if e.Kind == core.BuiltInRuleMatch {
@@ -903,7 +1141,7 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 					commit(func(c *core.Config) { c.BuiltInRules[idx] = updated })
 				})
 			})
-			// 按钮按自身最小宽度排列，加上 1 格间隔；外层按总和留列。
+			// 按钮按自身最小宽度排列；外层按总和留列。
 			buttons := tview.NewFlex().
 				AddItem(toggle, toggle.MinWidth(), 0, false).
 				AddItem(edit, edit.MinWidth(), 0, false).
@@ -913,46 +1151,131 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			buttonsWidth := toggle.MinWidth() + edit.MinWidth() + up.MinWidth() + down.MinWidth() + reset.MinWidth()
 			card := tview.NewFlex().AddItem(text, 0, 1, false).AddItem(buttons, buttonsWidth, 0, false)
 			card.SetBorder(true)
-			list.AddItem(card, 4, 0, false)
+			// 高亮：焦点用强调色粗边框，只表达「当前落点」。
+			if focused {
+				card.SetBorderColor(kit.ColorAccent)
+				card.SetBorderAttributes(tcell.AttrBold)
+			}
+			list.AddItem(card, cardHeight, 0, false)
 		}
-		if len(cfg.BuiltInRules) == 0 {
-			list.AddItem(tview.NewTextView().SetText(kit.T("rules.builtin.empty")), 0, 1, false)
-		}
-		pageInfo.SetText(kit.Tf("rules.builtin.pager", map[string]any{"Current": currentPage + 1, "TotalPages": totalPages, "Total": len(cfg.BuiltInRules)}))
-		prev.SetDisabled(currentPage == 0)
-		next.SetDisabled(currentPage >= totalPages-1)
 	}
-	prev.SetSelectedFunc(func() {
-		if currentPage > 0 {
-			currentPage--
-			refresh()
-		}
-	})
-	next.SetSelectedFunc(func() { currentPage++; refresh() })
+	refresh = func() { refreshForce(false) }
+
 	restoreAll.SetSelectedFunc(func() {
 		widget.ShowConfirmModal(app, pages, kit.T("rules.builtin.restore_all"), kit.T("rules.builtin.restore_confirm"), func() {
 			commit(func(c *core.Config) {
 				c.BuiltInRules = core.DefaultBuiltInRules()
 				c.BuiltInRulesInitialized = true
 			})
-			currentPage = 0
+			state.scrollTop = 0
+			state.cursorKey = ""
 		})
 	})
-	refresh()
-	toolbar := tview.NewFlex().AddItem(restoreAll, 14, 0, true).AddItem(prev, 10, 0, false).AddItem(pageInfo, 0, 1, false).AddItem(next, 10, 0, false)
-	page := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(toolbar, 1, 0, true).AddItem(list, 0, 1, false)
+
+	toolbar := tview.NewFlex().
+		AddItem(restoreAll, restoreAll.MinWidth(), 0, true).
+		AddItem(nil, 0, 1, false)
+
+	page := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(toolbar, 1, 0, true).
+		AddItem(nil, 1, 0, false).
+		AddItem(scrollArea, 0, 1, false).
+		AddItem(nil, 1, 0, false).
+		AddItem(statusBar, 1, 0, false)
+
+	// 键盘/滚轮：方向键/翻页/Home/End 移动焦点并让视口跟随，Enter 切换启用状态。
+	page.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if app.GetFocus() != page {
+			return event
+		}
+		cfg := core.GlobalConfig()
+		keys := builtInKeys(cfg)
+		switch event.Key() {
+		case tcell.KeyDown:
+			if state.moveBy(1, visibleRows, keys) {
+				refresh()
+			}
+			return nil
+		case tcell.KeyUp:
+			if state.moveBy(-1, visibleRows, keys) {
+				refresh()
+			}
+			return nil
+		case tcell.KeyPgDn:
+			moved := false
+			for i := 0; i < visibleRows; i++ {
+				if !state.moveBy(1, visibleRows, keys) {
+					break
+				}
+				moved = true
+			}
+			if moved {
+				refresh()
+			}
+			return nil
+		case tcell.KeyPgUp:
+			moved := false
+			for i := 0; i < visibleRows; i++ {
+				if !state.moveBy(-1, visibleRows, keys) {
+					break
+				}
+				moved = true
+			}
+			if moved {
+				refresh()
+			}
+			return nil
+		case tcell.KeyHome:
+			if len(keys) > 0 {
+				state.cursorKey, state.cursorIdx, state.scrollTop = keys[0], 0, 0
+				refresh()
+			}
+			return nil
+		case tcell.KeyEnd:
+			if len(keys) > 0 {
+				state.focusLast(keys, visibleRows)
+				refresh()
+			}
+			return nil
+		case tcell.KeyEnter:
+			if idx := state.focusIndex(keys); idx >= 0 && cfg.BuiltInRules[idx].Kind != core.BuiltInRuleMatch {
+				i := idx
+				commit(func(c *core.Config) { c.BuiltInRules[i].Enabled = !c.BuiltInRules[i].Enabled })
+			}
+			return nil
+		}
+		return event
+	})
+
+	page.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		switch action {
+		case tview.MouseScrollUp, tview.MouseScrollDown:
+			delta := 1
+			if action == tview.MouseScrollUp {
+				delta = -1
+			}
+			if state.moveBy(delta, visibleRows, builtInKeys(core.GlobalConfig())) {
+				refresh()
+			}
+			return tview.MouseConsumed, nil
+		}
+		return action, event
+	})
+
 	page.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
-		// 减去工具栏后，以完整卡片为单位分页；窗口尺寸变化后保持当前首条规则可见。
-		available := max(height-1, 4)
-		newPerPage := max(available/4, 1)
-		if newPerPage != perPage || height != lastHeight {
-			first := currentPage * perPage
-			perPage, lastHeight = newPerPage, height
-			currentPage = first / perPage
-			refresh()
+		// toolbar 1 行 + 上下各 1 行空隙 + statusBar 1 行 = 4 行固定开销。
+		available := max(height-4, cardHeight)
+		rows := max(available/cardHeight, 1)
+		if height != lastHeight || rows != visibleRows {
+			lastHeight = height
+			visibleRows = rows
+			// 尺寸变化会改变渲染签名，必须强制重绘。
+			refreshForce(true)
 		}
 		return x, y, width, height
 	})
+
+	refreshForce(true)
 	return page
 }
 
