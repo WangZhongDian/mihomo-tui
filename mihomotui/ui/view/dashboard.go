@@ -508,7 +508,14 @@ func NewDashboard(app *tview.Application) (kit.Page, func()) {
 				return
 			default:
 			}
-			received, err := consumeTrafficStream(ctx, func(f func()) { appDo(app, f) }, statsCard, state)
+			// 流量流约 1 秒一个点。不可见时跳过绘制：否则停在别的页面时
+			// 这里每秒仍会触发一次整屏重绘，在无备用屏幕的终端里持续灌满
+			// 主屏幕滚动缓冲。数据累计照常进行，切回首页后下一帧即可看到。
+			received, err := consumeTrafficStream(ctx, func(f func()) {
+				if pageIsVisible("home") {
+					appDo(app, f)
+				}
+			}, statsCard, state)
 			if err != nil {
 				core.Warnf("流量流中断: %v（%s 后重连）", err, backoff)
 			}
@@ -525,7 +532,9 @@ func NewDashboard(app *tview.Application) (kit.Page, func()) {
 		}
 	}()
 
-	// 定时刷新节点卡片
+	// 定时刷新节点卡片。只在首页可见时刷新：否则用户停在别的页面时，
+	// 这里的 5 秒时钟仍会不断触发整屏重绘，在无备用屏幕的终端里会把
+	// 主屏幕滚动缓冲灌满（见 page_visibility.go）。
 	go func() {
 		ticker := time.NewTicker(core.DefaultRefreshInterval)
 		defer ticker.Stop()
@@ -534,6 +543,9 @@ func NewDashboard(app *tview.Application) (kit.Page, func()) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				if !pageIsVisible("home") {
+					continue
+				}
 				updateNodeCard()
 				// 同步 daemon 的运行时应用结果，使"配置未生效"提示能随状态变化。
 				if client, cerr := core.GetIPCClient(); cerr == nil {
@@ -749,13 +761,15 @@ func newKernelStatusCard(app *tview.Application, showError, showSuccess func(str
 	card.SetBorder(true).SetTitle(" "+kit.T("dashboard.kernel.title")+" ").SetBorderPadding(0, 0, 1, 1)
 	card.SetBackgroundColor(tview.Styles.PrimitiveBackgroundColor)
 
-	// 定时刷新状态
+	// 定时刷新状态。只在首页可见时刷新（理由同上：避免后台持续触发重绘）。
 	go func() {
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(1 * time.Second):
-			refreshStatus()
+			if pageIsVisible("home") {
+				refreshStatus()
+			}
 		}
 		ticker := time.NewTicker(3 * time.Second)
 		defer ticker.Stop()
@@ -764,7 +778,9 @@ func newKernelStatusCard(app *tview.Application, showError, showSuccess func(str
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				refreshStatus()
+				if pageIsVisible("home") {
+					refreshStatus()
+				}
 			}
 		}
 	}()

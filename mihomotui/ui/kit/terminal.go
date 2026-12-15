@@ -48,11 +48,19 @@ func terminalRestoreSequence(clearScreen bool) string {
 	return seq
 }
 
+// SupportsAltScreen 报告当前终端是否支持备用屏幕（即 smcup/rmcup 非空）。
+//
+// 供 view 层在启动时自检并打印可操作提示。true 时一切照常；
+// false 时 tcell 的每帧清屏重绘会落到主屏幕滚动缓冲里，在
+// 1Panel 这类 xterm.js 里持续累积，最终触发「输出已截断」并把布局打乱。
+func SupportsAltScreen() bool { return terminalSupportsAltScreen() }
+
 // terminalSupportsAltScreen 报告当前 TERM 是否支持备用屏幕。
 //
 // 不支持时（典型是 Linux 控制台的 TERM=linux，smcup 为空），tcell 不会进入
 // 备用屏幕，所有重绘都会落在正常屏幕上并且留在滚动缓冲里。这种情况下退出必须
-// 主动清屏，否则用户会看到一整屏残留的 TUI 画面。
+// 主动清屏，否则用户会看到一整屏残留的 TUI 画面。这也是 1Panel/xterm.js 下
+// 「输出已截断」的成因：重绘不断追加进主缓冲，而不是覆盖同一个备用缓冲。
 func terminalSupportsAltScreen() bool {
 	if os.Getenv("TCELL_ALTSCREEN") == "disable" {
 		return false

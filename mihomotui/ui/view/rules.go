@@ -316,7 +316,11 @@ func newRulesListPageWithReload(app *tview.Application, pages *tview.Pages) (tvi
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
-			load()
+			// 只在规则页可见时拉取与刷新：否则停在别的页面时这里仍每 10 秒
+			// 触发整屏重绘（见 page_visibility.go）。
+			if pageIsVisible("rules") {
+				load()
+			}
 		}
 	}()
 

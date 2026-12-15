@@ -227,6 +227,14 @@ func NewLogsPage(app *tview.Application) tview.Primitive {
 				if len(pending) == 0 {
 					continue
 				}
+				if !pageIsVisible("logs") {
+					// 页面不可见时不写入视图，也就不会触发整屏重绘。
+					// 保留最新的一部分待切回后补上，但不在内存里无限增长。
+					if len(pending) > maxLogBuffer {
+						pending = pending[len(pending)-maxLogBuffer:]
+					}
+					continue
+				}
 				// 复制一份 pending，清空原切片，然后在 UI 线程写入
 				toFlush := make([]LogEntry, len(pending))
 				copy(toFlush, pending)

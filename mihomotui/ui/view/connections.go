@@ -208,11 +208,15 @@ func NewConnectionsPage(app *tview.Application) tview.Primitive {
 		refreshTable()
 	}
 
-	// 定时从 IPC 获取真实连接数据
+	// 定时从 IPC 获取真实连接数据。只在连接页可见时拉取与刷新：
+	// 否则停在别的页面时这里仍每 2 秒触发一次整屏重绘（见 page_visibility.go）。
 	go func() {
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
+			if !pageIsVisible("connections") {
+				continue
+			}
 			api, err := core.GetMihomoAPI()
 			if err != nil {
 				continue

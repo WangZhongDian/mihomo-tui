@@ -51,6 +51,14 @@ func Run(standalone bool) error {
 	// （关了就没有任何悬停事件）。性能靠下面的节流解决：
 	// 移动事件只更新状态，重绘由 60ms 窗口合并，不再逐事件整屏重画。
 	app := tview.NewApplication().EnableMouse(true).EnablePaste(true)
+	// 终端不支持备用屏幕时，tcell 的每帧清屏 + 全屏重绘会落在主屏幕的
+	// 滚动缓冲里（而不是覆盖同一个备用缓冲区）。1Panel 这类 xterm.js Web
+	// 终端会迅速填满滚动缓冲，随后插入「输出已截断，仅显示最后 N 行」的
+	// 横幅：横幅把光标挤偏，下一帧从错误位置继续画，表现为画面突然被打乱。
+	// 这里只做自检与日志提示，真正的兜底是 uiQueue 的限频（见 ui_queue.go）。
+	if !kit.SupportsAltScreen() {
+		core.Warnf("当前终端不支持备用屏幕（TERM=%s）：界面会按帧追加到滚动缓冲，建议改设为 TERM=xterm-256color", os.Getenv("TERM"))
+	}
 	// 按钮的悬停高亮 / 忙碌转圈需要一次重绘，而按钮自己拿不到 Application；
 	// 这里把重绘入口注入进去（幂等，重复调用只覆盖同一个回调）。
 	//
@@ -155,8 +163,10 @@ func newMainLayout(app *tview.Application) tview.Primitive {
 				if p, ok := pageMap[currentPage].(kit.Page); ok {
 					p.Stop()
 				}
+				SetPageVisible(currentPage, false)
 			}
 			currentPage = page
+			SetPageVisible(page, true)
 			pages.SwitchToPage(page)
 			if p, ok := pageMap[page].(kit.Shower); ok {
 				p.OnShow()
