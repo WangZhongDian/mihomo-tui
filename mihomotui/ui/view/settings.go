@@ -543,7 +543,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 					silentSet(func() { dd.SetCurrentOption(idx) })
 				}
 			})
-	}))
+	}).SetCurrentOption(logIdx))
 	addSetting(mihomoForm, fieldDefaultPolicy, tview.NewDropDown().SetLabel(kit.T("settings.default_policy")).SetOptions(core.PolicyList, func(option string, optionIndex int) {
 		if option == core.GlobalConfig().DefaultProxyGroup {
 			return
@@ -563,7 +563,7 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 					silentSet(func() { dd.SetCurrentOption(idx) })
 				}
 			})
-	}))
+	}).SetCurrentOption(policyIdx))
 	addSetting(mihomoForm, fieldTestURL, tview.NewInputField().SetLabel(kit.T("settings.test_url")).SetText(cfg.Mihomo.TestURL).SetFieldWidth(50))
 
 	// mihomo 设置输入框失焦保存

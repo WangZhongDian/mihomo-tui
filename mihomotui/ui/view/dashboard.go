@@ -791,6 +791,10 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 
 	statusIndicator := tview.NewTextView().SetDynamicColors(true)
 	toggleBtn := widget.NewButton(kit.T("dashboard.network.disable"))
+	// bottom 在 update 之后才创建，但 update 里要按新标签重算按钮列宽
+	// （"关闭"↔"开启"、尤其英文 Enable↔Disable 宽度不同，固定列宽会截断
+	// 或用不到的空列），所以先声明后赋值。
+	var bottom *tview.Flex
 
 	update = func() {
 		cfg := core.GlobalConfig()
@@ -824,6 +828,11 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 				toggleBtn.SetLabel(kit.T("dashboard.network.enable"))
 			}
 		}
+		// 标签变了，按钮所需列宽也跟着变：中文"开启/关闭"同宽，
+		// 英文 Enable/Disable 不同，写死会截断文字。
+		if bottom != nil {
+			bottom.ResizeItem(toggleBtn, toggleBtn.MinWidth(), 0)
+		}
 	}
 
 	// 异步获取守护进程权限信息
@@ -848,12 +857,20 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 			// 系统代理是当前 TUI 用户的本地偏好：写本用户环境变量 + 本地偏好文件，
 			// 不写入 daemon 全局配置，避免多用户共享 daemon 时互相覆盖。
 			enable := !core.GetSystemProxyPreference()
-			ToggleSystemProxy(app, pages, enable, update)
+			// 注入 shell 配置块 + 同步会话环境要读写多个文件、还可能拉起
+			// systemctl/dbus，有可感知的耗时；点下去必须立刻给出"正在跑"的反馈，
+			// 否则用户会以为没点上而重复点击（与内核启停按钮同一套反馈）。
+			toggleBtn.SetBusy(true)
+			ToggleSystemProxy(app, pages, enable, func() {
+				toggleBtn.SetBusy(false)
+				update()
+			})
 			return
 		}
-		current := core.GlobalConfig()
-		enable := !current.System.TUN
+		enable := !core.GlobalConfig().System.TUN
+		toggleBtn.SetBusy(true)
 		go func() {
+			defer toggleBtn.SetBusy(false)
 			// 基于服务端最新配置提交单字段变更，避免整份覆盖并发修改
 			if _, err := core.MutateServerConfig(func(cfg *core.Config) {
 				cfg.System.TUN = enable
@@ -868,9 +885,13 @@ func newNetSettingsCard(app *tview.Application, pages *tview.Pages) (tview.Primi
 
 	update()
 
-	bottom := tview.NewFlex().
+	bottom = tview.NewFlex().
 		AddItem(statusIndicator, 0, 1, false).
-		AddItem(toggleBtn, 0, 0, true)
+		// 固定列宽必须按文字宽度算：这里原来写 0，而 fixedSize=0 且
+		// proportion=0 在 tview 里宽度恒为 0，整颗按钮根本画不出来，
+		// 表现为"开关不见了"。固定列宽用 MinWidth()，标签变化时在
+		// update 里用 ResizeItem 同步。
+		AddItem(toggleBtn, toggleBtn.MinWidth(), 0, true)
 
 	card := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(tabBar, 1, 0, true).

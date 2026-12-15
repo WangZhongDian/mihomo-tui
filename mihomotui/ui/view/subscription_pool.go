@@ -159,6 +159,7 @@ func NewSubscriptionPoolPage(app *tview.Application) tview.Primitive {
 				optionIDs = append(optionIDs, sub.ID)
 			}
 			selector.SetOptions(options, nil)
+			selector.SetCurrentOption(0)
 			addMember := widget.NewButton(kit.T("pools.add_member_button")).SetSelectedFunc(func() {
 				idx, _ := selector.GetCurrentOption()
 				if idx <= 0 {

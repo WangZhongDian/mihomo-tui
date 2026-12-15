@@ -63,7 +63,7 @@ settings.test_url_required: Test URL cannot be empty
 proxy.group: "Proxy group: "
 proxy.test_delay: Test latency
 proxy.stop_test: Stop test
-proxy.test: Test
+proxy.test: T
 proxy.empty: No nodes available
 proxy.delay.untested: Untested
 proxy.delay.testing: Testing

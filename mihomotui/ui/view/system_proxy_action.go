@@ -22,6 +22,10 @@ import (
 // 刷新回真实状态。pages 用于承载弹窗，必须是当前可见的 Pages 容器。
 func ToggleSystemProxy(app *tview.Application, pages *tview.Pages, enable bool, onDone func()) {
 	if app == nil || pages == nil {
+		// 调用方通常已在按钮上进入忙碌态，必须回调一次收尾，否则转圈永远不停。
+		if onDone != nil {
+			onDone()
+		}
 		return
 	}
 

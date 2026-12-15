@@ -551,7 +551,7 @@ func NewSubscriptionPage(app *tview.Application) tview.Primitive {
 		widget.ShowOverlay(app, pages, "content-import", kit.T("subscription.content_import_title"), func(close func()) (tview.Primitive, tview.Primitive) {
 			form := widget.NewForm()
 			nameField := tview.NewInputField().SetLabel(kit.T("subscription.name_label"))
-			modeField := tview.NewDropDown().SetLabel(kit.T("subscription.source_label")).SetOptions([]string{kit.T("subscription.source_pasted"), kit.T("subscription.source_file")}, nil)
+			modeField := tview.NewDropDown().SetLabel(kit.T("subscription.source_label")).SetOptions([]string{kit.T("subscription.source_pasted"), kit.T("subscription.source_file")}, nil).SetCurrentOption(0)
 			contentField := tview.NewTextArea().SetPlaceholder(kit.T("subscription.content_placeholder"))
 			pathField := tview.NewInputField().SetLabel(kit.T("subscription.file_path_label")).SetPlaceholder("/path/to/subscription.yaml")
 			pathField.SetDisabled(true)
