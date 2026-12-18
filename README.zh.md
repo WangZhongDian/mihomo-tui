@@ -25,9 +25,21 @@ mihomo-tui 是 [mihomo](https://github.com/MetaCubeX/mihomo)（Clash Meta）的�
 
 ## 界面预览
 
-| 代理页面 | 规则页面 | 资源管理 |
-|:--------:|:--------:|:--------:|
-| ![代理页面](docs/proxy.png) | ![规则页面](docs/rules.png) | ![资源管理](docs/mihomo_manager.png) |
+### 首页
+
+![首页](docs/home.png)
+
+### 代理页面
+
+![代理页面](docs/proxy.png)
+
+### 规则页面
+
+![规则页面](docs/rules.png)
+
+### 资源管理
+
+![资源管理](docs/mihomo_manager.png)
 
 ## 系统要求
 

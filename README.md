@@ -25,9 +25,21 @@ mihomo-tui is a terminal UI and daemon management tool for [mihomo](https://gith
 
 ## Screenshots
 
-| Proxy Page | Rules Page | Resource Management |
-|:----------:|:----------:|:-------------------:|
-| ![Proxy Page](docs/proxy.png) | ![Rules Page](docs/rules.png) | ![Resource Management](docs/mihomo_manager.png) |
+### Dashboard
+
+![Dashboard](docs/home.en.png)
+
+### Proxy Page
+
+![Proxy Page](docs/proxy.en.png)
+
+### Rules Page
+
+![Rules Page](docs/rule.en.png)
+
+### Resource Management
+
+![Resource Management](docs/mihomo_manager.en.png)
 
 ## System Requirements
 
