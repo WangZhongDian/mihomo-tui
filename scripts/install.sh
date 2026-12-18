@@ -7,7 +7,7 @@ set -e
 #
 # 用法:
 #   curl -fsSL https://raw.githubusercontent.com/WangZhongDian/mihomo-tui/main/scripts/install.sh | sudo bash
-#   curl -fsSL ... | sudo bash -s -- -v v0.1.0
+#   curl -fsSL ... | sudo bash -s -- -v v0.3.0
 #
 # 参数:
 #   -v VERSION   指定版本号（默认: latest）

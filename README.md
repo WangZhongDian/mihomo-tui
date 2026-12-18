@@ -25,9 +25,21 @@ mihomo-tui is a terminal UI and daemon management tool for [mihomo](https://gith
 
 ## Screenshots
 
-| Proxy Page | Rules Page | Resource Management |
-|:----------:|:----------:|:-------------------:|
-| ![Proxy Page](docs/proxy.png) | ![Rules Page](docs/rules.png) | ![Resource Management](docs/mihomo_manager.png) |
+### Dashboard
+
+![Dashboard](docs/home.en.png)
+
+### Proxy Page
+
+![Proxy Page](docs/proxy.en.png)
+
+### Rules Page
+
+![Rules Page](docs/rule.en.png)
+
+### Resource Management
+
+![Resource Management](docs/mihomo_manager.en.png)
 
 ## System Requirements
 
@@ -45,7 +57,7 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/WangZhongDian/mihom
 Install a specific version:
 
 ```bash
-sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/WangZhongDian/mihomo-tui/main/scripts/install.sh)" -s -- -v v0.1.0
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/WangZhongDian/mihomo-tui/main/scripts/install.sh)" -s -- -v v0.3.0
 ```
 
 After installation, the systemd service will be registered and started automatically.
@@ -71,28 +83,37 @@ mihomo-tui
 ### Command Line Options
 
 ```text
-mihomo-tui — mihomo terminal UI and daemon manager
+mihomo-tui — terminal UI and daemon manager for mihomo
 
 Usage:
   mihomo-tui [options]                           Start the TUI client
-  mihomo-tui server [-d <directory>]             Start the background IPC service
-  mihomo-tui start                               Start the mihomo kernel (requires IPC; root when daemon runs as root)
-  mihomo-tui stop                                Stop the mihomo kernel (requires IPC; root when daemon runs as root)
-  mihomo-tui restart                             Restart the mihomo kernel (requires IPC; root when daemon runs as root)
+  mihomo-tui server [options]                    Start the background IPC service
+  mihomo-tui start [--kernel|--system|--tun]     Start the mihomo kernel (default), enable system proxy or TUN mode (requires IPC; root when daemon runs as root)
+  mihomo-tui stop [--kernel|--system|--tun]      Stop the mihomo kernel and disable system proxy (default), disable system proxy or TUN mode
+  mihomo-tui restart [--kernel|--system|--tun]   Restart the mihomo kernel (default), re-enable system proxy or re-apply TUN mode
   mihomo-tui status                              Show mihomo kernel status (requires IPC; exit 3 when stopped)
-  mihomo-tui subscription import <import option> Import a subscription for daemon takeover
-  mihomo-tui install_service                     Install the systemd service (root required)
+  mihomo-tui subscription import --url/--file/--stdin   Import a subscription
+  mihomo-tui install_service [--kernel-was-running=true|false]
+                                                 Install the systemd service (root required); optionally restore the kernel state
   mihomo-tui uninstall                           Uninstall the systemd service (root required)
   mihomo-tui grant_operator <user>               Grant a regular user IPC management access (root required)
-  mihomo-tui cleanup                             Clean system-proxy and TUN environment (root required)
-  mihomo-tui tun_diagnose                        Print a TUN routing dry-run plan; makes no changes
+  mihomo-tui cleanup [--tun-only]                Clean system-proxy and TUN environment (root required; --tun-only keeps shell proxy env)
+  mihomo-tui tun_diagnose                        Print a TUN routing dry-run plan (no changes)
   mihomo-tui tun_debug [--apply]                 Print TUN preflight; rebuild rules only with --apply (root required)
+  mihomo-tui doctor                              Diagnose system-proxy injection (read-only)
+  mihomo-tui unsetshell                          Print shell code to clear proxy vars in the current terminal
+                                                 Usage: eval "$(mihomo-tui unsetshell)"
   mihomo-tui version                             Show version information
-  mihomo-tui help                                Show help
+  mihomo-tui help                                Show this help
 
-Global options (place before a subcommand):
+Options:
   -d <directory>       Specify the configuration directory
   -standalone          Start an embedded IPC daemon (TUI only)
+
+start/stop/restart modes (combine or omit, default --kernel):
+  --kernel             Control the mihomo kernel (default)
+  --system             Control the system proxy (shell environment variables)
+  --tun                Control TUN mode
 
 subscription import options (exactly one source is required):
   --url <URL>          Import a remote subscription URL
@@ -101,6 +122,8 @@ subscription import options (exactly one source is required):
   --name <name>        Optional subscription display name
   --via-local-proxy    Refresh a remote URL through the local mihomo HTTP proxy
 ```
+
+Global options (`-d`, `-standalone`) must be placed before a subcommand. CLI output follows the saved UI language preference (falling back to the OS locale; override with `MIHOMO_TUI_LANG`).
 
 Examples:
 
@@ -124,8 +147,12 @@ When TUN is enabled, mihomo-tui installs IPv4 return-path protection before star
 ```bash
 # Check / start / stop the mihomo kernel (IPC daemon must already be running)
 mihomo-tui status
-sudo mihomo-tui start
+sudo mihomo-tui start                # kernel only
+sudo mihomo-tui start --kernel --system --tun
+sudo mihomo-tui start --system       # enable system proxy only
+sudo mihomo-tui start --tun          # enable TUN mode only
 sudo mihomo-tui stop
+sudo mihomo-tui stop --tun
 sudo mihomo-tui restart
 
 # Check service status
@@ -156,21 +183,23 @@ Once the TUI is running, use the following keyboard shortcuts:
 
 ```
 mihomo-tui/
-├── cmd/              # Command line entry points
-├── mihomotui/        # Core logic
-│   ├── ui/           # TUI interface (tview)
-│   ├── config.go     # Configuration management
-│   ├── daemon*.go    # IPC service and handlers
-│   └── ...
-├── scripts/          # Install scripts
-├── .github/workflows/# CI/CD
-├── main.go           # Main entry point
+├── cmd/                  # CLI subcommands, help, service install, CLI i18n
+├── mihomotui/
+│   ├── core/             # Core logic: config, IPC, kernel, system proxy, TUN, logging
+│   ├── i18n/             # Localization catalogs (locales/en.yaml, zh-CN.yaml)
+│   └── ui/
+│       ├── kit/          # Theme, terminal lifecycle, text display, i18n wrappers
+│       ├── widget/       # Reusable widgets (button, tabs, cards, modals, scrollbar, sparkline, toast)
+│       └── view/         # Pages and navigation
+├── scripts/              # Install scripts
+├── .github/workflows/    # CI/CD
+├── main.go               # Entry point and global argument parsing
 └── go.mod
 ```
 
 ## Build
 
-Requires Go 1.26+:
+Requires Go 1.27+:
 
 ```bash
 go build -ldflags="-s -w" -o mihomo-tui .
@@ -186,10 +215,12 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o mihomo-tui-li
 
 This project uses GitHub Actions for automated builds and releases:
 
-1. Update the version number locally (`mihomotui/version.go`)
-2. Commit and push the code
-3. Tag to trigger the build: `git tag v0.x.x && git push origin v0.x.x`
-4. GitHub Actions will automatically build multi-architecture binaries and publish them to the Release page
+1. Update the version number locally (`mihomotui/core/version.go`) and add a `CHANGELOG.md` entry
+2. Commit and push the code to the GitHub remote (this repository uses `github` as its GitHub remote)
+3. Merge the release commit into `main` (the build workflow only publishes tags reachable from `main`; a tag pushed from `dev` alone does not publish artifacts)
+4. Create and push an annotated tag:
+   `git tag -a v0.x.x -m "v0.x.x" && git push github v0.x.x`
+5. GitHub Actions builds multi-architecture binaries and publishes the Release once the tag is reachable from `main`; runs are serialized so pushing both `main` and the tag does not publish twice
 
 ## Supported Architectures
 

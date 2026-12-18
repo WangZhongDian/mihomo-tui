@@ -1,90 +1,151 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"mihomotui/cmd"
+	"mihomotui/mihomotui/i18n"
 )
 
-func main() {
-	dir := flag.String("d", "", "指定配置目录")
-	standalone := flag.Bool("standalone", false, "启动嵌入式服务端（一体模式）")
-	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "mihomo-tui — mihomo 终端 UI 配置工具")
-		fmt.Fprintln(os.Stderr, "")
-		fmt.Fprintln(os.Stderr, "用法:")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui [选项]              启动 TUI 客户端")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui server [选项]       启动后台 IPC 服务")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui start               启动 mihomo 内核（需 IPC 服务；root 守护进程下需 root）")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui stop                停止 mihomo 内核（需 IPC 服务；root 守护进程下需 root）")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui restart             重启 mihomo 内核（需 IPC 服务；root 守护进程下需 root）")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui status              查询 mihomo 内核状态（需 IPC 服务）")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui subscription import --url/--file/--stdin  导入订阅")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui install_service [--kernel-was-running=true|false]")
-		fmt.Fprintln(os.Stderr, "                              安装为 systemd 服务（需 root）；可按安装前内核状态恢复启动")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui uninstall           卸载 systemd 服务（需 root）")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui grant_operator 用户  授予普通用户订阅管理权限（需 root）")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui cleanup             清理系统代理和 TUN 环境（需 root）")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui tun_diagnose        输出 TUN 路由 dry-run 计划（不修改系统）")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui tun_debug [--apply] 输出 TUN 预检；--apply 时重建修复并输出日志（需 root）")
-		fmt.Fprintln(os.Stderr, "  mihomo-tui version             显示版本信息")
-		fmt.Fprintln(os.Stderr, "")
-		fmt.Fprintln(os.Stderr, "选项:")
-		flag.PrintDefaults()
+// mainFlags 是全局参数解析结果。
+type mainFlags struct {
+	dir        string
+	standalone bool
+}
+
+// parseGlobalArgs 解析放在子命令之前的全局选项；返回子命令起点。
+//
+// 不直接用 flag 包：它把 `-h` 与解析错误写成硬编码的英文并自动 exit 2，
+// 无法本地化，也会在 `mihomo-tui start --tun` 这类子命令参数上误报。
+func parseGlobalArgs(args []string) (mainFlags, []string, error) {
+	var out mainFlags
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "-h" || arg == "--help" {
+			return out, args[i:], nil
+		}
+		switch {
+		case arg == "-d" || arg == "--d":
+			if i+1 >= len(args) {
+				return out, nil, fmt.Errorf("%s", i18n.Tf("cli.error.flag_needs_argument", map[string]any{"Arg": arg}))
+			}
+			i++
+			out.dir = args[i]
+		case strings.HasPrefix(arg, "-d="):
+			out.dir = strings.TrimPrefix(arg, "-d=")
+		case strings.HasPrefix(arg, "--d="):
+			out.dir = strings.TrimPrefix(arg, "--d=")
+		case arg == "-standalone" || arg == "--standalone":
+			out.standalone = true
+		case arg == "-standalone=true" || arg == "--standalone=true":
+			out.standalone = true
+		case arg == "-standalone=false" || arg == "--standalone=false":
+			out.standalone = false
+		case strings.HasPrefix(arg, "-"):
+			return out, nil, fmt.Errorf("%s", i18n.Tf("cli.error.unknown_argument", map[string]any{"Arg": arg}))
+		default:
+			return out, args[i:], nil
+		}
 	}
-	flag.Parse()
+	return out, nil, nil
+}
 
-	args := flag.Args()
+func main() {
+	cmd.InitCLILanguage()
 
-	// 无子命令：启动 TUI
-	if len(args) == 0 {
-		cmd.RunTUI(*dir, *standalone)
+	flags, rest, err := parseGlobalArgs(os.Args[1:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		cmd.PrintUsage()
+		os.Exit(2)
+	}
+
+	if len(rest) == 0 {
+		cmd.RunTUI(flags.dir, flags.standalone)
 		return
 	}
-
-	// 子命令分发
-	switch args[0] {
+	switch rest[0] {
+	case "-h", "--help", "help":
+		cmd.PrintUsage()
 	case "server":
-		cmd.RunServer(args[1:], *dir)
+		cmd.RunServer(rest[1:], flags.dir)
 	case "start":
-		cmd.RunMihomoStart()
+		cmd.RunMihomoAction("start", rest[1:])
 	case "stop":
-		cmd.RunMihomoStop()
+		cmd.RunMihomoAction("stop", rest[1:])
 	case "restart":
-		cmd.RunMihomoRestart()
+		cmd.RunMihomoAction("restart", rest[1:])
 	case "status":
+		if cmd.CheckNoArgs(rest[1:], "cli.usage.cmd.status") {
+			return
+		}
 		cmd.RunMihomoStatus()
 	case "subscription":
-		if len(args) < 2 || args[1] != "import" {
-			fmt.Fprintln(os.Stderr, "用法: mihomo-tui subscription import --url/--file/--stdin")
+		if len(rest) >= 2 && (rest[1] == "-h" || rest[1] == "--help") {
+			fmt.Fprintln(os.Stderr, i18n.T("cli.usage.subscription.usage"))
+			fmt.Fprintln(os.Stderr, i18n.T("cli.usage.subscription.options"))
+			for _, id := range []string{
+				"cli.usage.subscription.option.url",
+				"cli.usage.subscription.option.file",
+				"cli.usage.subscription.option.stdin",
+				"cli.usage.subscription.option.name",
+				"cli.usage.subscription.option.proxy",
+			} {
+				fmt.Fprintln(os.Stderr, i18n.T(id))
+			}
+			return
+		}
+		if len(rest) < 2 || rest[1] != "import" {
+			fmt.Fprintln(os.Stderr, i18n.T("cli.usage.subscription.usage"))
 			os.Exit(1)
 		}
-		cmd.RunSubscriptionImport(args[2:], *dir)
+		cmd.RunSubscriptionImport(rest[2:], flags.dir)
 	case "install_service":
-		cmd.RunInstallService(*dir, args[1:])
+		cmd.RunInstallService(flags.dir, rest[1:])
 	case "uninstall":
+		if cmd.CheckNoArgs(rest[1:], "cli.usage.cmd.uninstall") {
+			return
+		}
 		cmd.RunUninstallService()
 	case "grant_operator":
-		if len(args) != 2 {
-			fmt.Fprintln(os.Stderr, "用法: mihomo-tui grant_operator 用户名")
+		if len(rest) >= 2 && (rest[1] == "-h" || rest[1] == "--help") {
+			fmt.Fprintln(os.Stderr, i18n.T("cli.usage.grant_operator.usage"))
+			return
+		}
+		if len(rest) != 2 {
+			fmt.Fprintln(os.Stderr, i18n.T("cli.usage.grant_operator.usage"))
 			os.Exit(1)
 		}
-		cmd.RunGrantOperator(args[1])
+		cmd.RunGrantOperator(rest[1])
 	case "cleanup":
-		cmd.RunCleanup()
+		cmd.RunCleanup(rest[1:])
 	case "tun_diagnose":
+		if cmd.CheckNoArgs(rest[1:], "cli.usage.cmd.tun_diagnose") {
+			return
+		}
 		cmd.RunTUNDiagnose()
 	case "tun_debug":
-		cmd.RunTUNDebug(*dir, args[1:])
+		cmd.RunTUNDebug(flags.dir, rest[1:])
+	case "doctor":
+		if cmd.CheckNoArgs(rest[1:], "cli.usage.cmd.doctor") {
+			return
+		}
+		cmd.RunDoctor()
+	case "unsetshell":
+		if cmd.CheckNoArgs(rest[1:], "cli.usage.cmd.unsetshell") {
+			return
+		}
+		cmd.RunUnsetShellEnv()
 	case "version":
+		if cmd.CheckNoArgs(rest[1:], "cli.usage.cmd.version") {
+			return
+		}
 		cmd.RunVersion()
-	case "help":
-		flag.Usage()
 	default:
-		fmt.Fprintf(os.Stderr, "未知命令: %s\n\n", args[0])
-		flag.Usage()
+		fmt.Fprintf(os.Stderr, "%s\n\n", i18n.Tf("cli.error.unknown_command", map[string]any{"Command": rest[0]}))
+		cmd.PrintUsage()
 		os.Exit(1)
 	}
 }

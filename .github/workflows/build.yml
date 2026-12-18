@@ -2,12 +2,89 @@ name: Build and Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
 
+permissions:
+  contents: read
+
+# Serialize runs so a tag push and the main branch push that merges it do not
+# publish the same release twice.
+concurrency:
+  group: build-and-release
+  cancel-in-progress: false
+
 jobs:
+  prepare:
+    name: Resolve release tag
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.resolve.outputs.enabled }}
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolve release tag
+        id: resolve
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --force origin +refs/heads/main:refs/remotes/origin/main
+
+          enabled=false
+          tag=""
+
+          if [ "$REF_TYPE" = "tag" ]; then
+            tag="$REF_NAME"
+            commit="$(git rev-parse HEAD^{commit})"
+            if git merge-base --is-ancestor "$commit" origin/main; then
+              if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                echo "Release $tag already exists; skipping."
+              else
+                enabled=true
+              fi
+            else
+              echo "Tag $tag points to $commit, which is not reachable from main; skipping release."
+            fi
+          elif [ "$REF_TYPE" = "branch" ] && [ "$REF_NAME" = "main" ]; then
+            version="$(sed -n 's/^[[:space:]]*const Version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' mihomotui/core/version.go | head -n1)"
+            if [ -z "$version" ]; then
+              echo "::error::Unable to read core.Version from mihomotui/core/version.go"
+              exit 1
+            fi
+            if git rev-parse -q --verify "refs/tags/$version^{commit}" >/dev/null; then
+              tag_commit="$(git rev-parse "refs/tags/$version^{commit}")"
+              if git merge-base --is-ancestor "$tag_commit" origin/main; then
+                if gh release view "$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                  echo "Release $version already exists; skipping."
+                else
+                  tag="$version"
+                  enabled=true
+                fi
+              else
+                echo "Tag $version is not reachable from main; skipping release."
+              fi
+            else
+              echo "No version tag $version exists; nothing to release."
+            fi
+          fi
+
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   build-linux:
     name: Build Linux (${{ matrix.arch }})
+    needs: prepare
+    if: needs.prepare.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -26,6 +103,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -53,7 +132,8 @@ jobs:
 
   release:
     name: Release
-    needs: build-linux
+    needs: [prepare, build-linux]
+    if: needs.prepare.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -71,5 +151,6 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
           files: artifacts/mihomo-tui-linux-*
           generate_release_notes: true
