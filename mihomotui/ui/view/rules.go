@@ -348,10 +348,18 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		notify(widget.ToastLevelSuccess, title, message)
 	}
 
+	// 策略选择走乐观更新：点完立刻在卡片上看到新策略，写入在后台串行完成。
+	// 导入/删除/刷新由服务端改配置，走 Reset 整份替换本地副本。
+	var editor *optimisticConfig
+
 	ruleProviders := []core.RuleProviderSubscription{}
 	reloadRps := func() {
-		ruleProviders = make([]core.RuleProviderSubscription, 0, len(cfg.RuleProviderSubscriptions))
-		for _, meta := range cfg.RuleProviderSubscriptions {
+		src := cfg
+		if editor != nil {
+			src = editor.Snapshot()
+		}
+		ruleProviders = make([]core.RuleProviderSubscription, 0, len(src.RuleProviderSubscriptions))
+		for _, meta := range src.RuleProviderSubscriptions {
 			ruleProviders = append(ruleProviders, meta)
 		}
 	}
@@ -439,6 +447,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				cfg = cfg2
 				core.SyncConfigFromServer(cfg2)
 				core.ResetMihomoAPI()
+				editor.Reset(cfg2)
 				reloadRps()
 				refreshCards()
 				showSuccess(kit.T("rules.provider.refresh_success"), kit.Tf("rules.provider.refreshed", map[string]any{"Name": name}))
@@ -471,6 +480,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 					cfg = cfg2
 					core.SyncConfigFromServer(cfg2)
 					core.ResetMihomoAPI()
+					editor.Reset(cfg2)
 				}
 				reloadRps()
 				// 焦点按标识记录，normalize 会把它收敛到真实存在的条目上，
@@ -548,25 +558,15 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 						if buttonIndex == 3 {
 							return
 						}
-						go func() {
-							// 基于服务端最新配置按名称定位规则订阅后提交单字段变更
-							_, err := core.MutateServerConfig(func(fresh *core.Config) {
-								if ri := fresh.FindRuleProviderByName(rp.Name); ri >= 0 {
-									fresh.RuleProviderSubscriptions[ri].ProxyGroup = buttonLabel
-								}
-							})
-							if err != nil {
-								appDo(app, func() {
-									showError(kit.T("rules.save_failed"), err.Error())
-								})
-								return
+						// 乐观更新：先改本地副本让卡片立刻显示新策略，提交在后台
+						// 完成。此前要等一次完整 IPC（含热重载内核）才看到变化，
+						// 点完像没点上。
+						editor.Apply(func(fresh *core.Config) {
+							if ri := fresh.FindRuleProviderByName(rp.Name); ri >= 0 {
+								fresh.RuleProviderSubscriptions[ri].ProxyGroup = buttonLabel
 							}
-							appDo(app, func() {
-								reloadRps()
-								refreshCards()
-								showSuccess(kit.T("rules.provider.update_success"), kit.Tf("rules.provider.policy_set", map[string]any{"Policy": buttonLabel}))
-							})
-						}()
+						})
+						showSuccess(kit.T("rules.provider.update_success"), kit.Tf("rules.provider.policy_set", map[string]any{"Policy": buttonLabel}))
 					})
 				pages.AddPage("policy_modal", modal, true, true)
 			})
@@ -655,6 +655,7 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 					cfg = cfg2
 					core.SyncConfigFromServer(cfg2)
 					core.ResetMihomoAPI()
+					editor.Reset(cfg2)
 				}
 				reloadRps()
 				urlInput.SetText("")
@@ -768,6 +769,15 @@ func newRuleProviderPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			refreshCardsForce(true)
 		}
 		return x, y, width, height
+	})
+
+	// 编辑器在页面结构建好之后创建：它回调 refreshCards 重绘，
+	// 而 refreshCards 读 editor.Snapshot()，两者互相引用。
+	editor = newOptimisticConfig(app, func(*core.Config) {
+		reloadRps()
+		refreshCardsForce(true)
+	}, func(err error) {
+		showError(kit.T("rules.save_failed"), err.Error())
 	})
 
 	refreshCardsForce(true)
@@ -904,66 +914,112 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 	position.SetBorder(true).SetTitle(kit.T("rules.custom.position"))
 	add := widget.NewButton(kit.T("rules.custom.add"))
 	list := tview.NewFlex().SetDirection(tview.FlexRow)
-	refresh := func() {}
-	commit := func(change func(*core.Config)) {
-		go func() {
-			_, err := core.MutateServerConfig(change)
-			appDo(app, func() {
-				if err != nil {
-					showError(kit.T("rules.save_failed"), err.Error())
-					return
+
+	// 提交器：先乐观更新本地并立刻重绘，写入由后台串行完成。
+	//
+	// 历史行为是「点一下 → 等一次完整 IPC（含 daemon 生成配置 + 热重载内核）
+	// → 才刷新界面」，一次上移要卡好几秒，连着点几下更是每次都要等一轮。
+	// 见 config_commit.go 的说明。
+	var editor *optimisticConfig
+
+	// 连续滚动 + 滚轮/方向键：规则多了以后 Flex 不会自己滚，新加的条目
+	// 会落在可视区之外，表现为「点了添加但列表里没有」。
+	state := &listViewState{}
+	visibleRows := 1 // 由绘制函数按实际高度修正
+	var rows []string
+	var refresh func(force bool)
+	scrollBar := widget.NewScrollBar(
+		func() (total, top, height int) {
+			return len(rows), state.scrollTop, visibleRows
+		},
+		func(top int) {
+			state.scrollTo(top, visibleRows, rows)
+			refresh(true)
+		},
+	)
+	scrollArea := tview.NewFlex().
+		AddItem(list, 0, 1, false).
+		AddItem(scrollBar, 1, 0, false)
+
+	// render 重建可视区内的行。
+	//
+	// rows 是「行标识」：标题行、规则行（按 group+正文唯一）、空提示。
+	// 只构建可视窗口内的行，规则再多也不会一次性创建全部控件。
+	render := func(cfg *core.Config) {
+		rows = rows[:0]
+		if len(cfg.PreCustomRules) == 0 && len(cfg.PostCustomRules) == 0 {
+			rows = append(rows, "empty")
+		} else {
+			if len(cfg.PreCustomRules) > 0 {
+				rows = append(rows, "title:pre")
+				for _, r := range cfg.PreCustomRules {
+					rows = append(rows, "rule:pre:"+r)
 				}
-				refresh()
-			})
-		}()
-	}
-	refresh = func() {
-		cfg := core.GlobalConfig()
-		list.Clear()
-		addGroup := func(title string, rules []string, post bool) {
-			list.AddItem(tview.NewTextView().SetText("[::b] "+title).SetDynamicColors(true), 1, 0, false)
-			for i, text := range rules {
-				idx, rule := i, text
-				info := tview.NewTextView().SetText(fmt.Sprintf(" %d. %s", i+1, text))
-				up := widget.NewButton("↑")
-				down := widget.NewButton("↓")
-				del := widget.NewButton("✕")
-				move := func(delta int) {
-					commit(func(c *core.Config) {
-						target := &c.PreCustomRules
-						if post {
-							target = &c.PostCustomRules
-						}
-						j := idx + delta
-						if j >= 0 && j < len(*target) {
-							(*target)[idx], (*target)[j] = (*target)[j], (*target)[idx]
-						}
-					})
+			}
+			if len(cfg.PostCustomRules) > 0 {
+				rows = append(rows, "title:post")
+				for _, r := range cfg.PostCustomRules {
+					rows = append(rows, "rule:post:"+r)
 				}
-				up.SetSelectedFunc(func() { move(-1) })
-				down.SetSelectedFunc(func() { move(1) })
-				del.SetSelectedFunc(func() {
-					widget.ShowConfirmModal(app, pages, kit.T("rules.custom.confirm_delete"), rule, func() {
-						commit(func(c *core.Config) {
-							target := &c.PreCustomRules
-							if post {
-								target = &c.PostCustomRules
-							}
-							for k, v := range *target {
-								if v == rule {
-									*target = append((*target)[:k], (*target)[k+1:]...)
-									break
-								}
-							}
-						})
-					})
-				})
-				list.AddItem(tview.NewFlex().AddItem(info, 0, 1, false).AddItem(up, 3, 0, false).AddItem(down, 3, 0, false).AddItem(del, 3, 0, false), 1, 0, false)
 			}
 		}
-		addGroup(kit.T("rules.custom.pre_rules"), cfg.PreCustomRules, false)
-		addGroup(kit.T("rules.custom.post_rules"), cfg.PostCustomRules, true)
+		state.normalize(rows)
+		state.clampScroll(len(rows), visibleRows)
+
+		list.Clear()
+		if len(rows) == 0 {
+			return
+		}
+		if rows[0] == "empty" {
+			list.AddItem(tview.NewTextView().
+				SetTextAlign(tview.AlignCenter).
+				SetText("\n"+kit.T("rules.custom.empty")), 0, 1, false)
+			return
+		}
+		start := state.scrollTop
+		end := min(start+visibleRows, len(rows))
+		for _, key := range rows[start:end] {
+			if title, ok := strings.CutPrefix(key, "title:"); ok {
+				label := kit.T("rules.custom.pre_rules")
+				if title == "post" {
+					label = kit.T("rules.custom.post_rules")
+				}
+				list.AddItem(tview.NewTextView().SetText("[::b] "+label).SetDynamicColors(true), 1, 0, false)
+				continue
+			}
+			post := strings.HasPrefix(key, "rule:post:")
+			rule := strings.TrimPrefix(strings.TrimPrefix(key, "rule:pre:"), "rule:post:")
+			// 正文里可能有方括号或中文标点，必须归一化后再交给 tview。
+			info := tview.NewTextView().SetText("   " + kit.CleanDisplayText(rule))
+			up := widget.NewButton("↑")
+			down := widget.NewButton("↓")
+			del := widget.NewButton("✕")
+			up.SetSelectedFunc(func() { moveRule(editor, post, rule, -1) })
+			down.SetSelectedFunc(func() { moveRule(editor, post, rule, 1) })
+			del.SetSelectedFunc(func() {
+				widget.ShowConfirmModal(app, pages, kit.T("rules.custom.confirm_delete"), kit.CleanDisplayText(rule), func() {
+					removeRule(editor, post, rule)
+				})
+			})
+			list.AddItem(tview.NewFlex().
+				AddItem(info, 0, 1, false).
+				AddItem(up, up.MinWidth(), 0, false).
+				AddItem(down, down.MinWidth(), 0, false).
+				AddItem(del, del.MinWidth(), 0, false), 1, 0, false)
+		}
 	}
+	refresh = func(force bool) {
+		if !force {
+			// 乐观更新本身就是全量重绘，这里无需脏检查；保留 force 参数
+			// 只是为了与滚动条回调的签名对齐。
+			_ = force
+		}
+		render(editor.Snapshot())
+	}
+	editor = newOptimisticConfig(app, render, func(err error) {
+		showError(kit.T("rules.save_failed"), err.Error())
+	})
+
 	add.SetSelectedFunc(func() {
 		_, kind := ruleType.GetCurrentOption()
 		_, pg := policy.GetCurrentOption()
@@ -973,7 +1029,7 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 			return
 		}
 		pos, _ := position.GetCurrentOption()
-		commit(func(c *core.Config) {
+		editor.Apply(func(c *core.Config) {
 			if pos == 1 {
 				c.PostCustomRules = append(c.PostCustomRules, rule)
 			} else {
@@ -981,8 +1037,11 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 			}
 		})
 		input.SetText("")
+		// 新规则可能落在可视区之外（列表已滚动或有前置标题），
+		// 不把视口带过去就会表现为「点了添加但列表里没有」。
+		state.focusLast(rows, visibleRows)
+		render(editor.Snapshot())
 	})
-	refresh()
 	form.AddItem(ruleType, 21, 0, true).
 		AddItem(input, 0, 1, false).
 		AddItem(policy, 14, 0, false).
@@ -990,9 +1049,42 @@ func newCustomRulesPage(app *tview.Application, pages *tview.Pages) tview.Primit
 		AddItem(noResolveRow, 0, 0, false).
 		AddItem(add, 8, 0, false)
 	updateType(0)
-	return tview.NewFlex().SetDirection(tview.FlexRow).
+
+	page := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(form, 3, 0, false).
-		AddItem(list, 0, 1, false)
+		AddItem(scrollArea, 0, 1, false)
+
+	// 滚轮/方向键滚列表；规则行不是可聚焦控件，这里只滚动视口。
+	page.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
+		switch action {
+		case tview.MouseScrollUp, tview.MouseScrollDown:
+			delta := 1
+			if action == tview.MouseScrollUp {
+				delta = -1
+			}
+			if state.moveBy(delta, visibleRows, rows) {
+				render(editor.Snapshot())
+			}
+			// 始终消费：避免事件漏给内层控件造成双重滚动。
+			return tview.MouseConsumed, nil
+		}
+		return action, event
+	})
+
+	// 可视行数按实际高度修正：form 3 行 + 空隙 1 行。
+	lastHeight := 0
+	page.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
+		rows_ := max(height-4, 1)
+		if height != lastHeight || rows_ != visibleRows {
+			lastHeight = height
+			visibleRows = rows_
+			render(editor.Snapshot())
+		}
+		return x, y, width, height
+	})
+
+	render(core.GlobalConfig())
+	return page
 }
 
 // newBuiltInRulesPage exposes enabled state, priority and editable built-in settings.
@@ -1018,33 +1110,33 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 	var refreshForce func(force bool)
 	var builtInKeys func(cfg *core.Config) []string
 
+	// 编辑器与 currentCfg 都先声明，滚动条回调（先于 refresh 定义）要用到。
+	//
+	// 提交器：内置规则的启用/排序/恢复同样是"改配置"，此前每点一次都要等
+	// 一次完整 IPC（生成配置 + 热重载）才刷新界面，表现为上移/下移要等
+	// 好几秒。改为乐观更新 + 后台串行提交（见 config_commit.go）。
+	var editor *optimisticConfig
+	// currentCfg 返回本页应显示的配置：编辑器副本优先（乐观更新已经落在
+	// 它上面，而 core.GlobalConfig() 要等后台提交成功后才跟上）。
+	currentCfg := func() *core.Config {
+		if editor != nil {
+			return editor.Snapshot()
+		}
+		return core.GlobalConfig()
+	}
 	// 滚动条独立占一列，卡片宽度计算不必为它让位。
 	scrollBar := widget.NewScrollBar(
 		func() (total, top, height int) {
-			cfg := core.GlobalConfig()
-			return len(cfg.BuiltInRules), state.scrollTop, visibleRows
+			return len(currentCfg().BuiltInRules), state.scrollTop, visibleRows
 		},
 		func(top int) {
-			state.scrollTo(top, visibleRows, builtInKeys(core.GlobalConfig()))
+			state.scrollTo(top, visibleRows, builtInKeys(currentCfg()))
 			refresh()
 		},
 	)
 	scrollArea := tview.NewFlex().
 		AddItem(list, 0, 1, false).
 		AddItem(scrollBar, 1, 0, false)
-
-	commit := func(change func(*core.Config)) {
-		go func() {
-			_, err := core.MutateServerConfig(change)
-			appDo(app, func() {
-				if err != nil {
-					showError(kit.T("rules.save_failed"), err.Error())
-					return
-				}
-				refresh()
-			})
-		}()
-	}
 
 	builtInKeys = builtInRuleKeys
 
@@ -1078,7 +1170,7 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 	// 连续滚动：只构建可视区内的卡片；force=false 时先比较渲染签名，
 	// 内容与滚动位置完全一致则直接返回。
 	refreshForce = func(force bool) {
-		cfg := core.GlobalConfig()
+		cfg := currentCfg()
 		keys := builtInKeys(cfg)
 		state.normalize(keys)
 		state.clampScroll(len(cfg.BuiltInRules), visibleRows)
@@ -1107,7 +1199,7 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		statusBar.SetText(fmt.Sprintf(kit.T("rules.scroll_status"), start+1, end, len(cfg.BuiltInRules)))
 
 		for i := start; i < end; i++ {
-			idx, e := i, cfg.BuiltInRules[i]
+			e := cfg.BuiltInRules[i]
 			focused := state.cursorKey == e.ID
 
 			text := tview.NewTextView().SetDynamicColors(true).SetText(texts[i-start])
@@ -1118,38 +1210,26 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 				up.SetDisabled(true)
 				down.SetDisabled(true)
 			}
+			// 所有改动按 ID 定位，不按下标：列表每次重绘都会重建控件，
+			// 而连点可能发生在重绘之前，闭包里的下标那时已经指向别的规则。
 			toggle.SetSelectedFunc(func() {
-				commit(func(c *core.Config) { c.BuiltInRules[idx].Enabled = !c.BuiltInRules[idx].Enabled })
+				updateBuiltInRule(editor, e.ID, func(rule *core.BuiltInRule) { rule.Enabled = !rule.Enabled })
 			})
 			reset.SetSelectedFunc(func() {
-				commit(func(c *core.Config) {
+				updateBuiltInRule(editor, e.ID, func(rule *core.BuiltInRule) {
 					for _, v := range core.DefaultBuiltInRules() {
 						if v.ID == e.ID {
-							c.BuiltInRules[idx] = v
+							*rule = v
 							break
 						}
 					}
-					for n := range c.BuiltInRules {
-						c.BuiltInRules[n].Order = n
-					}
 				})
 			})
-			move := func(delta int) {
-				commit(func(c *core.Config) {
-					j := idx + delta
-					if j >= 0 && j < len(c.BuiltInRules)-1 {
-						c.BuiltInRules[idx], c.BuiltInRules[j] = c.BuiltInRules[j], c.BuiltInRules[idx]
-						for n := range c.BuiltInRules {
-							c.BuiltInRules[n].Order = n
-						}
-					}
-				})
-			}
-			up.SetSelectedFunc(func() { move(-1) })
-			down.SetSelectedFunc(func() { move(1) })
+			up.SetSelectedFunc(func() { moveBuiltInRule(editor, e.ID, -1) })
+			down.SetSelectedFunc(func() { moveBuiltInRule(editor, e.ID, 1) })
 			edit.SetSelectedFunc(func() {
 				showBuiltInRuleEditor(app, pages, e, func(updated core.BuiltInRule) {
-					commit(func(c *core.Config) { c.BuiltInRules[idx] = updated })
+					updateBuiltInRule(editor, e.ID, func(rule *core.BuiltInRule) { *rule = updated })
 				})
 			})
 			// 按钮按自身最小宽度排列；外层按总和留列。
@@ -1172,9 +1252,17 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 	}
 	refresh = func() { refreshForce(false) }
 
+	// 编辑器在 refresh 定义之后创建：它回调 refresh 重绘，而 refresh 自身
+	// 读 editor.Snapshot()，两者互相引用，必须先建好 refresh。
+	editor = newOptimisticConfig(app, func(cfg *core.Config) {
+		refreshForce(true)
+	}, func(err error) {
+		showError(kit.T("rules.save_failed"), err.Error())
+	})
+
 	restoreAll.SetSelectedFunc(func() {
 		widget.ShowConfirmModal(app, pages, kit.T("rules.builtin.restore_all"), kit.T("rules.builtin.restore_confirm"), func() {
-			commit(func(c *core.Config) {
+			editor.Apply(func(c *core.Config) {
 				c.BuiltInRules = core.DefaultBuiltInRules()
 				c.BuiltInRulesInitialized = true
 			})
@@ -1199,7 +1287,7 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 		if app.GetFocus() != page {
 			return event
 		}
-		cfg := core.GlobalConfig()
+		cfg := currentCfg()
 		keys := builtInKeys(cfg)
 		switch event.Key() {
 		case tcell.KeyDown:
@@ -1250,8 +1338,8 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			return nil
 		case tcell.KeyEnter:
 			if idx := state.focusIndex(keys); idx >= 0 && cfg.BuiltInRules[idx].Kind != core.BuiltInRuleMatch {
-				i := idx
-				commit(func(c *core.Config) { c.BuiltInRules[i].Enabled = !c.BuiltInRules[i].Enabled })
+				id := cfg.BuiltInRules[idx].ID
+				updateBuiltInRule(editor, id, func(rule *core.BuiltInRule) { rule.Enabled = !rule.Enabled })
 			}
 			return nil
 		}
@@ -1265,7 +1353,7 @@ func newBuiltInRulesPage(app *tview.Application, pages *tview.Pages) tview.Primi
 			if action == tview.MouseScrollUp {
 				delta = -1
 			}
-			if state.moveBy(delta, visibleRows, builtInKeys(core.GlobalConfig())) {
+			if state.moveBy(delta, visibleRows, builtInKeys(currentCfg())) {
 				refresh()
 			}
 			return tview.MouseConsumed, nil

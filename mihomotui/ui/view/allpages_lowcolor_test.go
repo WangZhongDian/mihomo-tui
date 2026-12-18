@@ -123,6 +123,14 @@ func allPages() []pageCase {
 		{"subscription-pools", NewSubscriptionPoolPage},
 		{"connections", NewConnectionsPage},
 		{"rules", NewRulesPage},
+		// 规则页的四个 Tab 各自是一棵独立的控件树，页面默认只显示第一个；
+		// 自定义规则/内置规则这两页有卡片边框、按钮与标题，单独扫一遍。
+		{"rules-custom", func(app *tview.Application) tview.Primitive {
+			return newCustomRulesPage(app, tview.NewPages())
+		}},
+		{"rules-builtin", func(app *tview.Application) tview.Primitive {
+			return newBuiltInRulesPage(app, tview.NewPages())
+		}},
 		{"resources", NewResourcePage},
 		{"settings", NewSettingsPage},
 	}

@@ -677,26 +677,18 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 			list.SetBorder(true).SetTitle(" " + kit.T("settings.exclude_list") + " ")
 
 			var refreshList func()
+			// 添加/删除走乐观更新：列表立刻变，写入在后台串行提交。
+			// 否则每加一个地址都要等一次完整 IPC（含 daemon 重生成配置
+			// 与热重载内核），点一下要好几秒才看到条目出现。
+			var editor *optimisticConfig
 			commitAddrs := func(mutate func(addrs []string) []string) {
-				go func() {
-					resp, err := core.MutateServerConfig(func(fresh *core.Config) {
-						fresh.ExcludeAddresses = mutate(append([]string(nil), fresh.ExcludeAddresses...))
-					})
-					appDo(app, func() {
-						if err != nil {
-							showError(kit.T("settings.save_failed"), err.Error())
-							return
-						}
-						if resp != nil && !resp.Applied {
-							core.Warnf("排除地址已保存，但应用失败（%s）: %s", resp.ApplyStage, resp.ApplyError)
-						}
-						refreshList()
-					})
-				}()
+				editor.Apply(func(fresh *core.Config) {
+					fresh.ExcludeAddresses = mutate(append([]string(nil), fresh.ExcludeAddresses...))
+				})
 			}
 
 			refreshList = func() {
-				addrs := core.GlobalConfig().ExcludeAddresses
+				addrs := editor.Snapshot().ExcludeAddresses
 				list.Clear()
 				if len(addrs) == 0 {
 					list.AddItem(tview.NewTextView().SetText(kit.T("settings.exclude_empty")), 1, 0, false)
@@ -725,6 +717,11 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 					list.AddItem(row, 1, 0, false)
 				}
 			}
+			editor = newOptimisticConfig(app, func(cfg *core.Config) {
+				refreshList()
+			}, func(err error) {
+				showError(kit.T("settings.save_failed"), err.Error())
+			})
 
 			doAdd := func() {
 				raw := strings.TrimSpace(input.GetText())
@@ -806,26 +803,16 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 			list.SetBorder(true).SetTitle(" " + kit.T("settings.fakeip_list") + " ")
 
 			var refreshList func()
+			// 与排除地址管理同一套乐观更新：列表立刻刷新，提交在后台串行。
+			var editor *optimisticConfig
 			commitFilter := func(mutate func(addrs []string) []string) {
-				go func() {
-					resp, err := core.MutateServerConfig(func(fresh *core.Config) {
-						fresh.FakeIPFilter = mutate(append([]string(nil), fresh.FakeIPFilter...))
-					})
-					appDo(app, func() {
-						if err != nil {
-							showError(kit.T("settings.save_failed"), err.Error())
-							return
-						}
-						if resp != nil && !resp.Applied {
-							core.Warnf("fake-ip-filter 已保存，但应用失败（%s）: %s", resp.ApplyStage, resp.ApplyError)
-						}
-						refreshList()
-					})
-				}()
+				editor.Apply(func(fresh *core.Config) {
+					fresh.FakeIPFilter = mutate(append([]string(nil), fresh.FakeIPFilter...))
+				})
 			}
 
 			refreshList = func() {
-				addrs := core.GlobalConfig().FakeIPFilter
+				addrs := editor.Snapshot().FakeIPFilter
 				list.Clear()
 				if len(addrs) == 0 {
 					list.AddItem(tview.NewTextView().SetText(kit.T("settings.fakeip_empty")), 1, 0, false)
@@ -854,6 +841,11 @@ func NewSettingsPage(app *tview.Application) tview.Primitive {
 					list.AddItem(row, 1, 0, false)
 				}
 			}
+			editor = newOptimisticConfig(app, func(cfg *core.Config) {
+				refreshList()
+			}, func(err error) {
+				showError(kit.T("settings.save_failed"), err.Error())
+			})
 
 			doAdd := func() {
 				raw := strings.TrimSpace(input.GetText())
