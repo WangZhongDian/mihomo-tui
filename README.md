@@ -217,9 +217,10 @@ This project uses GitHub Actions for automated builds and releases:
 
 1. Update the version number locally (`mihomotui/core/version.go`) and add a `CHANGELOG.md` entry
 2. Commit and push the code to the GitHub remote (this repository uses `github` as its GitHub remote)
-3. Create and push an annotated tag to trigger the build:
+3. Merge the release commit into `main` (the build workflow only publishes tags reachable from `main`; a tag pushed from `dev` alone does not publish artifacts)
+4. Create and push an annotated tag:
    `git tag -a v0.x.x -m "v0.x.x" && git push github v0.x.x`
-4. GitHub Actions will automatically build multi-architecture binaries and publish them to the Release page
+5. GitHub Actions builds multi-architecture binaries and publishes the Release once the tag is reachable from `main`; runs are serialized so pushing both `main` and the tag does not publish twice
 
 ## Supported Architectures
 

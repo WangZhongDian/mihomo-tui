@@ -217,9 +217,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o mihomo-tui-li
 
 1. 本地更新版本号（`mihomotui/core/version.go`）并补充 `CHANGELOG.md` 条目
 2. 提交代码并推送到 GitHub 远端（本仓库的 GitHub remote 名为 `github`）
-3. 打附注 tag 触发构建：
+3. 将发布提交合并进入 `main`（构建工作流只发布能从 `main` 到达的 tag；仅在 `dev` 上推 tag 不会发布产物）
+4. 打附注 tag 并推送：
    `git tag -a v0.x.x -m "v0.x.x" && git push github v0.x.x`
-4. GitHub Actions 自动构建多架构二进制并发布到 Release 页面
+5. 当 tag 可从 `main` 到达时，GitHub Actions 自动构建多架构二进制并发布到 Release 页面；工作流已串行化，同时推送 `main` 和 tag 不会重复发布
 
 ## 支持的架构
 
