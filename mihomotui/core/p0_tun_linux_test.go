@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"mihomotui/mihomotui/i18n"
 )
 
 type fakeTUNCommandExecutor struct {
@@ -333,10 +335,19 @@ func TestParseActiveTUNInterfacesDetectsOnlyDefaultRouteTUN(t *testing.T) {
 }
 
 func TestTUNPreflightRejectsExternalActiveTUN(t *testing.T) {
+	setLanguageForTest(t, "zh-CN")
 	err := (tunPreflight{ExternalTUNs: []string{"Meta"}}).validateForApply()
 	if err == nil || !strings.Contains(err.Error(), "其他活跃 TUN") {
 		t.Fatalf("validateForApply() error = %v, want external TUN rejection", err)
 	}
+}
+
+// setLanguageForTest isolates tests from the process-wide localizer.
+func setLanguageForTest(t *testing.T, language string) {
+	t.Helper()
+	previous := i18n.Language()
+	i18n.SetLanguage(language)
+	t.Cleanup(func() { i18n.SetLanguage(previous) })
 }
 
 func TestFindTUNRulePriorityCollisions(t *testing.T) {

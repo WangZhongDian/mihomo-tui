@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"mihomotui/mihomotui/i18n"
 )
 
 // SystemProxyDiagnostic 描述系统代理注入的逐项检查结果。
@@ -96,24 +98,21 @@ func DiagnoseSystemProxy() SystemProxyDiagnostic {
 
 	// 结论性提示：直接指出最可能的原因，避免用户自己猜。
 	if diag.PreferenceEnabled && !diag.PortListening {
-		diag.Notes = append(diag.Notes, fmt.Sprintf(
-			"偏好为开启，但 127.0.0.1:%d 未监听：此时走代理的程序会连接失败，请先启动 mihomo 内核。", httpPort))
+		diag.Notes = append(diag.Notes, i18n.Tf("cli.doctor.note_pref_enabled_port_closed", map[string]any{"Port": httpPort}))
 	}
 	if diag.PreferenceEnabled && !anyBlock(diag.ShellFiles) {
-		diag.Notes = append(diag.Notes, "偏好为开启，但所有 shell 配置文件都没有注入块：启动一次 TUI 会自动对账补齐。")
+		diag.Notes = append(diag.Notes, i18n.T("cli.doctor.note_pref_enabled_no_block"))
 	}
 	if diag.PreferenceEnabled && anyBlock(diag.ShellFiles) && !loginEntryHasBlock(diag.ShellFiles) {
-		diag.Notes = append(diag.Notes, fmt.Sprintf(
-			"登录 shell 入口 %s 没有注入块：SSH 登录后不会加载代理变量。", loginEntry))
+		diag.Notes = append(diag.Notes, i18n.Tf("cli.doctor.note_missing_login_block", map[string]any{"Path": loginEntry}))
 	}
 	if os.Geteuid() == 0 {
-		diag.Notes = append(diag.Notes, "当前以 root 运行：会话注入（systemctl --user / dbus）被跳过，只写 shell 配置文件。")
+		diag.Notes = append(diag.Notes, i18n.T("cli.doctor.note_root"))
 	}
 	// 最容易被忽略的一条：只换了二进制、没重装服务时，unit 里仍是旧版
 	// `ExecStop=... cleanup`，于是每次 systemctl stop/restart 都会把注入块删掉。
 	if strings.Contains(diag.UnitExecStop, "cleanup") && !strings.Contains(diag.UnitExecStop, "--tun-only") {
-		diag.Notes = append(diag.Notes, "已安装的 systemd unit 仍是旧版 ExecStop（cleanup 无 --tun-only）："+
-			"每次 systemctl stop/restart 都会清掉系统代理注入。请重新执行 sudo mihomo-tui install_service。")
+		diag.Notes = append(diag.Notes, i18n.T("cli.doctor.note_legacy_unit"))
 	}
 	return diag
 }

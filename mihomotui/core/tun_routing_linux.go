@@ -17,6 +17,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"mihomotui/mihomotui/i18n"
 )
 
 const (
@@ -117,7 +119,7 @@ func (c tunCommand) String() string {
 func getDefaultGateway() (iface, gateway string, err error) {
 	out, err := runTUNCommand(tunCommand{Name: "ip", Args: []string{"route", "show", "default"}})
 	if err != nil {
-		return "", "", fmt.Errorf("获取默认路由失败: %w", err)
+		return "", "", fmt.Errorf("%s: %w", i18n.T("cli.error.tun_route_default_failed"), err)
 	}
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
@@ -138,7 +140,7 @@ func getDefaultGateway() (iface, gateway string, err error) {
 			return candidateInterface, candidateGateway, nil
 		}
 	}
-	return "", "", fmt.Errorf("无法从路由表解析默认网关: %s", strings.TrimSpace(out))
+	return "", "", fmt.Errorf("%s: %s", i18n.T("cli.error.tun_route_parse_gateway"), strings.TrimSpace(out))
 }
 
 func tunRoutingStatePath() string {
@@ -151,11 +153,11 @@ func loadTUNRoutingState() (tunRoutingState, error) {
 		if os.IsNotExist(err) {
 			return tunRoutingState{}, nil
 		}
-		return tunRoutingState{}, fmt.Errorf("读取 TUN 路由状态失败: %w", err)
+		return tunRoutingState{}, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_state_read"), err)
 	}
 	var state tunRoutingState
 	if err := json.Unmarshal(data, &state); err != nil {
-		return tunRoutingState{}, fmt.Errorf("解析 TUN 路由状态失败: %w", err)
+		return tunRoutingState{}, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_state_parse"), err)
 	}
 	return state, nil
 }
@@ -164,15 +166,15 @@ func saveTUNRoutingState(state tunRoutingState) error {
 	path := tunRoutingStatePath()
 	data, err := json.Marshal(state)
 	if err != nil {
-		return fmt.Errorf("序列化 TUN 路由状态失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_state_marshal"), err)
 	}
 	tmpPath := path + ".tmp"
 	if err := os.WriteFile(tmpPath, data, 0600); err != nil {
-		return fmt.Errorf("写入 TUN 路由状态失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_state_write"), err)
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
-		return fmt.Errorf("保存 TUN 路由状态失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_state_save"), err)
 	}
 	return nil
 }
@@ -180,7 +182,7 @@ func saveTUNRoutingState(state tunRoutingState) error {
 func newTUNRoutingState(iface, gateway, backend string) (tunRoutingState, error) {
 	random := make([]byte, 8)
 	if _, err := rand.Read(random); err != nil {
-		return tunRoutingState{}, fmt.Errorf("生成 TUN 路由安装标识失败: %w", err)
+		return tunRoutingState{}, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_state_install_id"), err)
 	}
 	return tunRoutingState{
 		Version:         tunRoutingStateVersion,
@@ -217,15 +219,15 @@ func tunRoutingLockPath() string {
 func withTUNRoutingLock(fn func() error) error {
 	path := tunRoutingLockPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return fmt.Errorf("创建 TUN 路由锁目录失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_lock_dir"), err)
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
-		return fmt.Errorf("打开 TUN 路由锁失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_lock_open"), err)
 	}
 	defer file.Close()
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
-		return fmt.Errorf("获取 TUN 路由锁失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_lock_acquire"), err)
 	}
 	defer func() { _ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN) }()
 	return fn()
@@ -271,7 +273,7 @@ func runTUNCommand(command tunCommand) (string, error) {
 func runTUNCommandInput(command tunCommand, input string) (string, error) {
 	writeTUNDebugf("$ %s", command.String())
 	if input != "" {
-		writeTUNDebugf("stdin (%d bytes):", len(input))
+		writeTUNDebugf("%s", i18n.Tf("cli.tun_debug.trace_stdin", map[string]any{"Bytes": len(input)}))
 		for _, line := range strings.Split(strings.TrimSuffix(input, "\n"), "\n") {
 			writeTUNDebugf("| %s", line)
 		}
@@ -283,18 +285,18 @@ func runTUNCommandInput(command tunCommand, input string) (string, error) {
 	output := strings.TrimSpace(out)
 	if output != "" {
 		if suppressTUNDebugOutput(command) {
-			writeTUNDebugf("output: <structured diagnostic output omitted, %d bytes>", len(out))
+			writeTUNDebugf("%s", i18n.Tf("cli.tun_debug.trace_output_omitted", map[string]any{"Bytes": len(out)}))
 		} else {
 			for _, line := range strings.Split(output, "\n") {
-				writeTUNDebugf("output: %s", line)
+				writeTUNDebugf("%s", i18n.Tf("cli.tun_debug.trace_output", map[string]any{"Output": line}))
 			}
 		}
 	}
 	if err != nil {
-		writeTUNDebugf("command failed: %v", err)
-		return out, fmt.Errorf("执行失败: %s: %w; output: %s", command.String(), err, output)
+		writeTUNDebugf("%s", i18n.Tf("cli.tun_debug.trace_command_failed", map[string]any{"Error": err.Error()}))
+		return out, fmt.Errorf("%s: %s: %w; output: %s", i18n.T("cli.error.tun_command_failed"), command.String(), err, output)
 	}
-	writeTUNDebugf("command succeeded")
+	writeTUNDebugf("%s", i18n.T("cli.tun_debug.trace_command_succeeded"))
 	return out, nil
 }
 
@@ -337,7 +339,7 @@ func ensureTUNDefaultRoute(iface, gateway string) error {
 	show := tunCommand{Name: "ip", Args: []string{"route", "show", "table", tunRoutingTable}}
 	out, err := runTUNCommand(show)
 	if err != nil && !isTUNRouteTableMissingError(err) {
-		return fmt.Errorf("检查 mihomo-tui 策略路由表失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_route_table_check"), err)
 	}
 	if err != nil {
 		out = ""
@@ -349,7 +351,7 @@ func ensureTUNDefaultRoute(iface, gateway string) error {
 			if strings.Contains(line, expected) {
 				return nil
 			}
-			return fmt.Errorf("策略路由表 %s 已有其他默认路由: %s", tunRoutingTable, line)
+			return fmt.Errorf("%s: %s: %s", i18n.T("cli.error.tun_route_table_busy"), tunRoutingTable, line)
 		}
 	}
 	_, err = runTUNCommand(tunCommand{Name: "ip", Args: []string{"route", "add", "default", "via", gateway, "dev", iface, "table", tunRoutingTable}})
@@ -391,11 +393,11 @@ func tunPolicyCleanupCommands(state tunRoutingState) ([]tunCommand, error) {
 		return nil, nil
 	}
 	if state.Interface == "" || state.Gateway == "" {
-		return nil, fmt.Errorf("TUN 路由状态不完整，拒绝删除策略路由")
+		return nil, fmt.Errorf("%s", i18n.T("cli.error.tun_state_incomplete"))
 	}
 	table, privatePref, markPref := state.routingValues()
 	if table == "" || privatePref == "" || markPref == "" {
-		return nil, fmt.Errorf("TUN 路由状态缺少路由表或优先级，拒绝删除策略路由")
+		return nil, fmt.Errorf("%s", i18n.T("cli.error.tun_state_missing_fields"))
 	}
 	var commands []tunCommand
 	if table == legacyTUNRoutingTable && privatePref == legacyTUNPrivateRulePref && markPref == legacyTUNMarkRulePref {
@@ -418,11 +420,11 @@ func selectTUNFirewallBackend(nftAvailable, iptablesAvailable bool, iptablesVers
 		return tunFirewallBackendNFT, nil
 	}
 	if !iptablesAvailable {
-		return "", fmt.Errorf("未找到 nft；同时未找到 iptables-legacy，无法设置 TUN 回包规则")
+		return "", fmt.Errorf("%s", i18n.T("cli.error.tun_backend_missing"))
 	}
 	version := strings.ToLower(iptablesVersion)
 	if strings.Contains(version, "nf_tables") || strings.Contains(version, "iptables-nft") {
-		return "", fmt.Errorf("当前系统使用 iptables-nft，但未找到 nft 命令；请安装 nftables")
+		return "", fmt.Errorf("%s", i18n.T("cli.error.tun_backend_need_nft"))
 	}
 	return tunFirewallBackendIPTablesLegacy, nil
 }
@@ -436,14 +438,14 @@ func detectTUNFirewallBackend() (string, error) {
 	}
 	out, err := runTUNCommand(tunCommand{Name: "iptables", Args: []string{"--version"}})
 	if err != nil {
-		return "", fmt.Errorf("检测 iptables 后端失败: %w", err)
+		return "", fmt.Errorf("%s: %w", i18n.T("cli.error.tun_backend_detect"), err)
 	}
 	return selectTUNFirewallBackend(false, true, out)
 }
 
 func validateTUNInterfaceName(iface string) error {
 	if iface == "" || len(iface) > 15 {
-		return fmt.Errorf("无效的网络接口名称 %q", iface)
+		return fmt.Errorf("%s: %q", i18n.T("cli.error.tun_iface_invalid"), iface)
 	}
 	for _, r := range iface {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
@@ -453,7 +455,7 @@ func validateTUNInterfaceName(iface string) error {
 		case '_', '-', '.', ':', '@':
 			continue
 		default:
-			return fmt.Errorf("网络接口名称包含不安全字符: %q", iface)
+			return fmt.Errorf("%s: %q", i18n.T("cli.error.tun_iface_unsafe"), iface)
 		}
 	}
 	return nil
@@ -484,11 +486,11 @@ type tunPreflight struct {
 func parseActiveTUNInterfaces(linkJSON, routeJSON []byte) ([]string, error) {
 	var links []tunLink
 	if err := json.Unmarshal(linkJSON, &links); err != nil {
-		return nil, fmt.Errorf("解析网络接口 JSON 失败: %w", err)
+		return nil, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_link_parse"), err)
 	}
 	var routes []tunRoute
 	if err := json.Unmarshal(routeJSON, &routes); err != nil {
-		return nil, fmt.Errorf("解析 IPv4 路由 JSON 失败: %w", err)
+		return nil, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_route4_parse"), err)
 	}
 	defaultDevices := make(map[string]struct{})
 	for _, route := range routes {
@@ -511,11 +513,11 @@ func parseActiveTUNInterfaces(linkJSON, routeJSON []byte) ([]string, error) {
 func detectExternalActiveTUNs() ([]string, error) {
 	links, err := runTUNCommand(tunCommand{Name: "ip", Args: []string{"-j", "-d", "link", "show"}})
 	if err != nil {
-		return nil, fmt.Errorf("读取网络接口失败: %w", err)
+		return nil, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_link_read"), err)
 	}
 	routes, err := runTUNCommand(tunCommand{Name: "ip", Args: []string{"-j", "-4", "route", "show", "table", "all"}})
 	if err != nil {
-		return nil, fmt.Errorf("读取 IPv4 路由失败: %w", err)
+		return nil, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_route4_read"), err)
 	}
 	return parseActiveTUNInterfaces([]byte(links), []byte(routes))
 }
@@ -523,7 +525,7 @@ func detectExternalActiveTUNs() ([]string, error) {
 func hasIPv6DefaultRoute() (bool, error) {
 	out, err := runTUNCommand(tunCommand{Name: "ip", Args: []string{"-6", "route", "show", "default"}})
 	if err != nil {
-		return false, fmt.Errorf("读取 IPv6 默认路由失败: %w", err)
+		return false, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_route6_read"), err)
 	}
 	return strings.TrimSpace(out) != "", nil
 }
@@ -549,10 +551,10 @@ func collectTUNPreflight(backend string) (tunPreflight, error) {
 
 func (p tunPreflight) validateForApply() error {
 	if len(p.ExternalTUNs) > 0 {
-		return fmt.Errorf("检测到其他活跃 TUN 默认路由（%s）；为避免与 Clash Verge、mihomo 或 sing-box 冲突，拒绝并发启用", strings.Join(p.ExternalTUNs, ", "))
+		return fmt.Errorf("%s: %s", i18n.T("cli.error.tun_external_active"), strings.Join(p.ExternalTUNs, ", "))
 	}
 	if os.Geteuid() != 0 {
-		return fmt.Errorf("TUN 路由修复需要 root 权限")
+		return fmt.Errorf("%s", i18n.T("cli.error.tun_root_required"))
 	}
 	return nil
 }
@@ -572,7 +574,7 @@ func validateTUNRouteSlotsAreFree() error {
 	out, err := runTUNCommand(tunCommand{Name: "ip", Args: []string{"-4", "route", "show", "table", tunRoutingTable}})
 	if err != nil {
 		if !isTUNRouteTableMissingError(err) {
-			return fmt.Errorf("检查策略路由表 %s 失败: %w", tunRoutingTable, err)
+			return fmt.Errorf("%s: %s: %w", i18n.T("cli.error.tun_route_table_check_failed"), tunRoutingTable, err)
 		}
 		// iproute2 在从未创建过的 table 上以非零状态输出
 		// “FIB table does not exist”。这表示空表，而不是被占用；
@@ -580,15 +582,15 @@ func validateTUNRouteSlotsAreFree() error {
 		out = ""
 	}
 	if strings.TrimSpace(out) != "" {
-		return fmt.Errorf("策略路由表 %s 已被其他规则占用: %s", tunRoutingTable, strings.TrimSpace(out))
+		return fmt.Errorf("%s: %s", i18n.T("cli.error.tun_route_table_occupied"), strings.TrimSpace(out))
 	}
 	rules, err := runTUNCommand(tunCommand{Name: "ip", Args: []string{"-4", "rule", "show"}})
 	if err != nil {
-		return fmt.Errorf("检查策略路由优先级失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_rule_pref_check"), err)
 	}
 	collisions := findTUNRulePriorityCollisions(rules)
 	if len(collisions) > 0 {
-		return fmt.Errorf("策略路由优先级 %s/%s 已被其他规则占用: %s", tunPrivateRulePref, tunMarkRulePref, strings.Join(collisions, "; "))
+		return fmt.Errorf("%s: %s/%s: %s", i18n.T("cli.error.tun_rule_pref_occupied"), tunPrivateRulePref, tunMarkRulePref, strings.Join(collisions, "; "))
 	}
 	return nil
 }
@@ -605,7 +607,7 @@ func buildTUNNFTScriptWithComment(iface, comment string) (string, error) {
 		return "", err
 	}
 	if comment == "" {
-		return "", fmt.Errorf("TUN 防火墙规则注释不能为空")
+		return "", fmt.Errorf("%s", i18n.T("cli.error.tun_firewall_comment_empty"))
 	}
 	quotedIface := strconv.Quote(iface)
 	quotedComment := strconv.Quote(comment)
@@ -629,7 +631,7 @@ func setupTUNNFTFirewall(iface string, state tunRoutingState) error {
 		return err
 	}
 	if _, err := runTUNCommandInput(tunCommand{Name: "nft", Args: []string{"-f", "-"}}, script); err != nil {
-		return fmt.Errorf("创建原生 nftables TUN 规则失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_nft_create"), err)
 	}
 	return nil
 }
@@ -645,15 +647,15 @@ func cleanupTUNNFTFirewall(state tunRoutingState) error {
 			if isTUNNotFoundError(err) {
 				return nil
 			}
-			return fmt.Errorf("验证 mihomo-tui nftables 表所有权失败: %w", err)
+			return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_nft_verify_owner"), err)
 		}
 		if !strings.Contains(out, strconv.Quote(tunRuleCommentForState(state))) {
-			return fmt.Errorf("拒绝删除 %s 表：未找到当前安装标识 %q", tunNFTTable, tunRuleCommentForState(state))
+			return fmt.Errorf("%s: %s %q", i18n.T("cli.error.tun_nft_refuse_delete"), tunNFTTable, tunRuleCommentForState(state))
 		}
 	}
 	command := tunCommand{Name: "nft", Args: []string{"delete", "table", tunNFTFamily, tunNFTTable}}
 	if err := runTUNCommandIgnoringNotFound(command); err != nil {
-		return fmt.Errorf("删除 mihomo-tui nftables 表失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_nft_delete"), err)
 	}
 	return nil
 }
@@ -725,13 +727,13 @@ func findTUNProjectTarget(value any) string {
 func parseTUNNFTablesJSON(data []byte) (chains []nftChainLocation, rules []nftRuleReference, err error) {
 	var envelope nftJSONEnvelope
 	if err := json.Unmarshal(data, &envelope); err != nil {
-		return nil, nil, fmt.Errorf("解析 nftables JSON 失败: %w", err)
+		return nil, nil, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_nft_json_parse"), err)
 	}
 	for _, object := range envelope.NFTables {
 		if raw, ok := object["chain"]; ok {
 			var chain nftJSONChain
 			if err := json.Unmarshal(raw, &chain); err != nil {
-				return nil, nil, fmt.Errorf("解析 nftables chain 失败: %w", err)
+				return nil, nil, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_nft_chain_parse"), err)
 			}
 			if isTUNProjectChain(chain.Name) {
 				chains = append(chains, nftChainLocation{Family: chain.Family, Table: chain.Table, Chain: chain.Name})
@@ -740,12 +742,12 @@ func parseTUNNFTablesJSON(data []byte) (chains []nftChainLocation, rules []nftRu
 		if raw, ok := object["rule"]; ok {
 			var rule nftJSONRule
 			if err := json.Unmarshal(raw, &rule); err != nil {
-				return nil, nil, fmt.Errorf("解析 nftables rule 失败: %w", err)
+				return nil, nil, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_nft_rule_parse"), err)
 			}
 			for _, expression := range rule.Expr {
 				var value any
 				if err := json.Unmarshal(expression, &value); err != nil {
-					return nil, nil, fmt.Errorf("解析 nftables rule expression 失败: %w", err)
+					return nil, nil, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_nft_expr_parse"), err)
 				}
 				if target := findTUNProjectTarget(value); target != "" && rule.Handle > 0 {
 					rules = append(rules, nftRuleReference{
@@ -764,7 +766,7 @@ func parseTUNNFTablesJSON(data []byte) (chains []nftChainLocation, rules []nftRu
 func listLegacyTUNNFTArtifacts() ([]nftChainLocation, []nftRuleReference, error) {
 	out, err := runTUNCommand(tunCommand{Name: "nft", Args: []string{"-j", "-a", "list", "ruleset"}})
 	if err != nil {
-		return nil, nil, fmt.Errorf("读取 nftables JSON ruleset 失败: %w", err)
+		return nil, nil, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_nft_ruleset_read"), err)
 	}
 	return parseTUNNFTablesJSON([]byte(out))
 }
@@ -793,7 +795,7 @@ func cleanupLegacyTUNArtifactsWithNFT() error {
 		seenRules[key] = struct{}{}
 		command := tunCommand{Name: "nft", Args: []string{"delete", "rule", rule.Family, rule.Table, rule.Chain, "handle", strconv.FormatUint(rule.Handle, 10)}}
 		if err := runTUNCommandIgnoringNotFound(command); err != nil {
-			errs = append(errs, fmt.Errorf("删除旧 nftables 跳转 %s/%s/%s handle=%d target=%s 失败: %w", rule.Family, rule.Table, rule.Chain, rule.Handle, rule.Target, err))
+			errs = append(errs, fmt.Errorf("%s %s/%s/%s handle=%d target=%s: %w", i18n.T("cli.error.tun_nft_delete_jump"), rule.Family, rule.Table, rule.Chain, rule.Handle, rule.Target, err))
 		}
 	}
 
@@ -805,11 +807,11 @@ func cleanupLegacyTUNArtifactsWithNFT() error {
 		}
 		seenChains[key] = struct{}{}
 		if err := runTUNCommandIgnoringNotFound(tunCommand{Name: "nft", Args: []string{"flush", "chain", chain.Family, chain.Table, chain.Chain}}); err != nil {
-			errs = append(errs, fmt.Errorf("清空旧 nftables 项目链 %s/%s/%s 失败: %w", chain.Family, chain.Table, chain.Chain, err))
+			errs = append(errs, fmt.Errorf("%s %s/%s/%s: %w", i18n.T("cli.error.tun_nft_flush_chain"), chain.Family, chain.Table, chain.Chain, err))
 			continue
 		}
 		if err := runTUNCommandIgnoringNotFound(tunCommand{Name: "nft", Args: []string{"delete", "chain", chain.Family, chain.Table, chain.Chain}}); err != nil {
-			errs = append(errs, fmt.Errorf("删除旧 nftables 项目链 %s/%s/%s 失败: %w", chain.Family, chain.Table, chain.Chain, err))
+			errs = append(errs, fmt.Errorf("%s %s/%s/%s: %w", i18n.T("cli.error.tun_nft_delete_chain"), chain.Family, chain.Table, chain.Chain, err))
 		}
 	}
 	if cleanupErr := errors.Join(errs...); cleanupErr != nil {
@@ -818,10 +820,10 @@ func cleanupLegacyTUNArtifactsWithNFT() error {
 
 	remainingChains, remainingRules, err := listLegacyTUNNFTArtifacts()
 	if err != nil {
-		return fmt.Errorf("验证旧 nftables 规则迁移失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_nft_migrate_verify"), err)
 	}
 	if len(remainingChains) > 0 || len(remainingRules) > 0 {
-		return fmt.Errorf("旧 nftables 规则迁移后仍有残留: chains=%d references=%d", len(remainingChains), len(remainingRules))
+		return fmt.Errorf("%s: chains=%d references=%d", i18n.T("cli.error.tun_nft_migrate_leftover"), len(remainingChains), len(remainingRules))
 	}
 	Infof("已迁移旧 mihomo-tui nftables 规则: chains=%d references=%d", len(chains), len(rules))
 	return nil
@@ -860,7 +862,7 @@ func ensureLegacyTUNChain(chain string) error {
 		_, err = runTUNCommand(tunCommand{Name: "iptables", Args: []string{"-t", legacyTUNIPTablesTable, "-F", chain}})
 		return err
 	} else if !isTUNNotFoundError(err) {
-		return fmt.Errorf("检查 legacy iptables 链 %s 失败: %w", chain, err)
+		return fmt.Errorf("%s: %s: %w", i18n.T("cli.error.tun_iptables_chain_check"), chain, err)
 	}
 	_, err := runTUNCommand(tunCommand{Name: "iptables", Args: []string{"-t", legacyTUNIPTablesTable, "-N", chain}})
 	return err
@@ -935,7 +937,7 @@ func cleanupLegacyTUNIPTables() error {
 	for _, chain := range tunChainNames() {
 		if _, err := runTUNCommand(tunCommand{Name: "iptables", Args: []string{"-t", legacyTUNIPTablesTable, "-S", chain}}); err != nil {
 			if !isTUNNotFoundError(err) {
-				errs = append(errs, fmt.Errorf("检查 legacy mihomo-tui 链 %s 失败: %w", chain, err))
+				errs = append(errs, fmt.Errorf("%s %s: %w", i18n.T("cli.error.tun_iptables_chain_check"), chain, err))
 			}
 			continue
 		}
@@ -969,7 +971,7 @@ func cleanupTUNFirewall(backend string, state tunRoutingState) error {
 	case tunFirewallBackendIPTablesLegacy:
 		return cleanupLegacyTUNIPTables()
 	default:
-		return fmt.Errorf("未知 TUN 防火墙后端: %q", backend)
+		return fmt.Errorf("%s: %q", i18n.T("cli.error.tun_backend_unknown"), backend)
 	}
 }
 
@@ -980,7 +982,7 @@ func setupTUNFirewall(backend, iface string, state tunRoutingState) error {
 	case tunFirewallBackendIPTablesLegacy:
 		return setupLegacyTUNIPTables(iface)
 	default:
-		return fmt.Errorf("未知 TUN 防火墙后端: %q", backend)
+		return fmt.Errorf("%s: %q", i18n.T("cli.error.tun_backend_unknown"), backend)
 	}
 }
 
@@ -1011,7 +1013,7 @@ func cleanupTUNRoutingWithBackend(backend string) error {
 	}
 	if stateErr == nil && policyClean && firewallClean {
 		if err := os.Remove(tunRoutingStatePath()); err != nil && !os.IsNotExist(err) {
-			errs = append(errs, fmt.Errorf("删除 TUN 路由状态失败: %w", err))
+			errs = append(errs, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_state_delete"), err))
 		}
 	}
 	return errors.Join(errs...)
@@ -1027,7 +1029,7 @@ func cleanupTUNRoutingLocked() error {
 		return err
 	}
 	if state.FirewallBackend == tunFirewallBackendNFT && backend != tunFirewallBackendNFT {
-		return fmt.Errorf("TUN 状态由 nft 后端创建，但当前未找到 nft 命令，无法安全清理项目防火墙表")
+		return fmt.Errorf("%s", i18n.T("cli.error.tun_cleanup_need_nft"))
 	}
 	return cleanupTUNRoutingWithBackend(backend)
 }
@@ -1038,7 +1040,7 @@ func cleanupTUNRouting() error {
 
 func rollbackTUNSetup(setupErr error, backend string) error {
 	if cleanupErr := cleanupTUNRoutingWithBackend(backend); cleanupErr != nil {
-		return errors.Join(setupErr, fmt.Errorf("自动回滚失败；请执行 mihomo-tui tun_diagnose 检查项目状态: %w", cleanupErr))
+		return errors.Join(setupErr, fmt.Errorf("%s: %w", i18n.T("cli.error.tun_rollback_failed"), cleanupErr))
 	}
 	return setupErr
 }
@@ -1057,7 +1059,7 @@ func verifyTUNRouting(backend string) error {
 	}
 	for _, command := range verification {
 		if _, err := runTUNCommand(command); err != nil {
-			return fmt.Errorf("验证 TUN 回包规则失败: %w", err)
+			return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_verify_rules"), err)
 		}
 	}
 	return nil
@@ -1065,17 +1067,17 @@ func verifyTUNRouting(backend string) error {
 
 func setupTUNRoutingLocked() error {
 	if os.Geteuid() != 0 {
-		return fmt.Errorf("TUN 路由修复需要 root 权限")
+		return fmt.Errorf("%s", i18n.T("cli.error.tun_root_required"))
 	}
 	backend, err := detectTUNFirewallBackend()
 	if err != nil {
-		return fmt.Errorf("选择 TUN 防火墙后端失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_backend_select"), err)
 	}
 
 	// 先做只读预检。发现其他 TUN 接管时必须在任何清理/安装动作前退出。
 	preflight, err := collectTUNPreflight(backend)
 	if err != nil {
-		return fmt.Errorf("TUN 路由预检失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_preflight"), err)
 	}
 	if err := preflight.validateForApply(); err != nil {
 		return err
@@ -1083,7 +1085,7 @@ func setupTUNRoutingLocked() error {
 	// 只清理状态文件能够证明属于本项目的资源；成功后表和优先级必须为空，
 	// 才允许继续创建，避免覆盖 VPN、Docker 或另一套策略路由。
 	if err := cleanupTUNRoutingWithBackend(backend); err != nil {
-		return fmt.Errorf("清理旧 mihomo-tui TUN 规则失败；请执行 mihomo-tui tun_diagnose 检查: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_cleanup_old"), err)
 	}
 	if err := validateTUNRouteSlotsAreFree(); err != nil {
 		return err
@@ -1098,25 +1100,25 @@ func setupTUNRoutingLocked() error {
 	}
 	// preparing 状态必须先持久化。系统任一步骤中断时，下一次启动/停止可安全回收。
 	if err := saveTUNRoutingState(state); err != nil {
-		return fmt.Errorf("保存 mihomo-tui TUN 预备状态失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_save_preparing"), err)
 	}
 	if err := ensureTUNDefaultRoute(preflight.Interface, preflight.Gateway); err != nil {
-		return rollbackTUNSetup(fmt.Errorf("设置 mihomo-tui 策略路由失败: %w", err), backend)
+		return rollbackTUNSetup(fmt.Errorf("%s: %w", i18n.T("cli.error.tun_setup_route"), err), backend)
 	}
 	for _, command := range tunPolicyRuleAddCommands() {
 		if err := runTUNRuleAddIgnoringExists(command); err != nil {
-			return rollbackTUNSetup(fmt.Errorf("设置 mihomo-tui 策略规则失败: %w", err), backend)
+			return rollbackTUNSetup(fmt.Errorf("%s: %w", i18n.T("cli.error.tun_setup_rule"), err), backend)
 		}
 	}
 	if err := setupTUNFirewall(backend, preflight.Interface, state); err != nil {
-		return rollbackTUNSetup(fmt.Errorf("设置 mihomo-tui %s 防火墙规则失败: %w", backend, err), backend)
+		return rollbackTUNSetup(fmt.Errorf("%s %s: %w", i18n.T("cli.error.tun_setup_firewall"), backend, err), backend)
 	}
 	if err := verifyTUNRouting(backend); err != nil {
 		return rollbackTUNSetup(err, backend)
 	}
 	state.Phase = tunRoutingStateActive
 	if err := saveTUNRoutingState(state); err != nil {
-		return rollbackTUNSetup(fmt.Errorf("保存 mihomo-tui TUN 活动状态失败: %w", err), backend)
+		return rollbackTUNSetup(fmt.Errorf("%s: %w", i18n.T("cli.error.tun_save_active"), err), backend)
 	}
 
 	Infof("[SetupTUNRouting] TUN 路由修复已设置: iface=%s gateway=%s firewall=%s table=%s mark=%s/%s", preflight.Interface, preflight.Gateway, backend, tunRoutingTable, tunConnectionMark, tunConnectionMask)
@@ -1134,7 +1136,7 @@ func SetupTUNRouting() error {
 // apply the plan after the preflight; without it no network state is changed.
 func DebugTUNRouting(w io.Writer, apply ...bool) error {
 	if w == nil {
-		return fmt.Errorf("TUN 调试输出流不能为空")
+		return fmt.Errorf("%s", i18n.T("cli.error.tun_debug_writer_nil"))
 	}
 	doApply := len(apply) > 0 && apply[0]
 	tunDebugSessionMu.Lock()
@@ -1142,24 +1144,28 @@ func DebugTUNRouting(w io.Writer, apply ...bool) error {
 	restoreWriter := setTUNDebugWriter(w)
 	defer restoreWriter()
 
-	writeTUNDebugf("开始 TUN 路由调试，mode=%s uid=%d config_dir=%s", map[bool]string{true: "apply", false: "read-only"}[doApply], os.Geteuid(), GetConfigDir())
+	modeLabel := i18n.T("cli.tun_debug.mode_readonly")
+	if doApply {
+		modeLabel = i18n.T("cli.tun_debug.mode_apply")
+	}
+	writeTUNDebugf("%s", i18n.Tf("cli.tun_debug.start", map[string]any{"Mode": modeLabel, "UID": os.Geteuid(), "Dir": GetConfigDir()}))
 	lines, err := DescribeTUNRouting()
 	for _, line := range lines {
 		writeTUNDebugf("%s", line)
 	}
 	if err != nil {
-		writeTUNDebugf("TUN 路由预检失败: %v", err)
+		writeTUNDebugf("%s", i18n.Tf("cli.tun_debug.preflight_failed", map[string]any{"Error": err.Error()}))
 		return err
 	}
 	if !doApply {
-		writeTUNDebugf("只读调试完成；未修改路由或防火墙。使用 tun_debug --apply 才会执行安装")
+		writeTUNDebugf("%s", i18n.T("cli.tun_debug.readonly_done"))
 		return nil
 	}
 	if err := SetupTUNRouting(); err != nil {
-		writeTUNDebugf("TUN 路由修复失败: %v", err)
+		writeTUNDebugf("%s", i18n.Tf("cli.tun_debug.apply_failed", map[string]any{"Error": err.Error()}))
 		return err
 	}
-	writeTUNDebugf("TUN 路由修复及验证完成；规则保持启用状态")
+	writeTUNDebugf("%s", i18n.T("cli.tun_debug.apply_done"))
 	return nil
 }
 
@@ -1180,20 +1186,22 @@ func DescribeTUNRouting() ([]string, error) {
 		return nil, stateErr
 	}
 	result := []string{
-		fmt.Sprintf("防火墙后端: %s", preflight.Backend),
-		fmt.Sprintf("默认 IPv4 路由: iface=%s gateway=%s", preflight.Interface, preflight.Gateway),
-		"回包 mark: " + tunConnectionMark + "/" + tunConnectionMask + "（只操作项目 bit，保留其他 fwmark）",
+		i18n.Tf("cli.tun.report.backend", map[string]any{"Backend": preflight.Backend}),
+		i18n.Tf("cli.tun.report.default_route", map[string]any{"Interface": preflight.Interface, "Gateway": preflight.Gateway}),
+		i18n.Tf("cli.tun.report.mark", map[string]any{"Mark": tunConnectionMark, "Mask": tunConnectionMask}),
 	}
 	if state.Phase != "" {
-		result = append(result, fmt.Sprintf("项目状态: version=%d phase=%s backend=%s created=%s", state.Version, state.Phase, state.FirewallBackend, state.CreatedAt))
+		result = append(result, i18n.Tf("cli.tun.report.state", map[string]any{
+			"Version": state.Version, "Phase": state.Phase, "Backend": state.FirewallBackend, "Created": state.CreatedAt,
+		}))
 	} else {
-		result = append(result, "项目状态: 未发现已持久化的 TUN 路由状态")
+		result = append(result, i18n.T("cli.tun.report.state_none"))
 	}
 	if len(preflight.ExternalTUNs) > 0 {
-		result = append(result, "冲突: 检测到其他活跃 TUN 默认路由: "+strings.Join(preflight.ExternalTUNs, ", "))
+		result = append(result, i18n.Tf("cli.tun.report.conflict", map[string]any{"Interfaces": strings.Join(preflight.ExternalTUNs, ", ")}))
 	}
 	if preflight.IPv6Warning {
-		result = append(result, "警告: 检测到 IPv6 默认路由；本修复只覆盖 IPv4")
+		result = append(result, i18n.T("cli.tun.report.ipv6_warning"))
 	}
 	result = append(result, tunCommand{Name: "ip", Args: []string{"route", "add", "default", "via", preflight.Gateway, "dev", preflight.Interface, "table", tunRoutingTable}}.String())
 	for _, command := range tunPolicyRuleAddCommands() {
@@ -1227,7 +1235,7 @@ func DescribeTUNRouting() ([]string, error) {
 // by mihomo-tui. It is safe to call repeatedly after stop or a failed start.
 func RestoreTUNRouting() error {
 	if err := cleanupTUNRouting(); err != nil {
-		return fmt.Errorf("清理 mihomo-tui TUN 路由规则失败: %w", err)
+		return fmt.Errorf("%s: %w", i18n.T("cli.error.tun_cleanup_failed"), err)
 	}
 	Infof("[RestoreTUNRouting] mihomo-tui TUN 路由规则已清理")
 	return nil

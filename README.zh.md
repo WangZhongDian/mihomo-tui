@@ -45,7 +45,7 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/WangZhongDian/mihom
 指定版本安装：
 
 ```bash
-sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/WangZhongDian/mihomo-tui/main/scripts/install.sh)" -s -- -v v0.1.0
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/WangZhongDian/mihomo-tui/main/scripts/install.sh)" -s -- -v v0.3.0
 ```
 
 安装完成后会自动注册 systemd 服务并启动。
@@ -71,38 +71,47 @@ mihomo-tui
 ### 命令行选项
 
 ```text
-mihomo-tui — mihomo 终端 UI 与守护进程管理工具
+mihomo-tui — mihomo 终端 UI 配置工具
 
 用法:
-  mihomo-tui [选项]                              启动 TUI 客户端
-  mihomo-tui server [-d <目录>]                  启动后台 IPC 服务
-  mihomo-tui start                               启动 mihomo 内核（需 IPC；root 守护进程下需 root）
-  mihomo-tui stop                                停止 mihomo 内核并自动关闭系统代理（需 IPC；root 守护进程下需 root）
-  mihomo-tui restart                             重启 mihomo 内核（需 IPC；root 守护进程下需 root）
-  mihomo-tui status                              查询 mihomo 内核状态（需 IPC；未运行时退出码 3）
-  mihomo-tui subscription import <导入选项>      导入并由 daemon 主动接管订阅
-  mihomo-tui install_service                     安装为 systemd 服务（需 root）
-  mihomo-tui uninstall                           卸载 systemd 服务（需 root）
-  mihomo-tui grant_operator <用户名>             授予普通用户 IPC 管理权限（需 root）
-  mihomo-tui cleanup [--tun-only]                清理系统代理和 TUN 环境（需 root；--tun-only 仅清 TUN 规则）
-  mihomo-tui doctor                              诊断系统代理注入状态（只读，不改配置）
-  mihomo-tui unsetshell                          输出清除当前终端代理变量的 shell 代码
-  mihomo-tui tun_diagnose                        输出 TUN 路由 dry-run 计划（不修改系统）
-  mihomo-tui tun_debug [--apply]                 输出 TUN 预检；仅 --apply 时重建修复（需 root）
-  mihomo-tui version                             显示版本信息
+  mihomo-tui [选项]              启动 TUI 客户端
+  mihomo-tui server [选项]       启动后台 IPC 服务
+  mihomo-tui start [--kernel|--system|--tun]     启动 mihomo 内核（默认）、系统代理或 TUN 模式（需 IPC 服务；root 守护进程下需 root）
+  mihomo-tui stop [--kernel|--system|--tun]      停止 mihomo 内核并关闭系统代理（默认）、关闭系统代理或关闭 TUN 模式（需 IPC 服务；root 守护进程下需 root）
+  mihomo-tui restart [--kernel|--system|--tun]   重启 mihomo 内核（默认）、重新启用系统代理或重新应用 TUN 模式（需 IPC 服务；root 守护进程下需 root）
+  mihomo-tui status              查询 mihomo 内核状态（需 IPC 服务）
+  mihomo-tui subscription import --url/--file/--stdin  导入订阅
+  mihomo-tui install_service [--kernel-was-running=true|false]
+                              安装为 systemd 服务（需 root）；可按安装前内核状态恢复启动
+  mihomo-tui uninstall           卸载 systemd 服务（需 root）
+  mihomo-tui grant_operator 用户  授予普通用户订阅管理权限（需 root）
+  mihomo-tui cleanup [--tun-only]     清理系统代理和 TUN 环境（需 root；--tun-only 仅清 TUN 规则）
+  mihomo-tui tun_diagnose        输出 TUN 路由 dry-run 计划（不修改系统）
+  mihomo-tui tun_debug [--apply] 输出 TUN 预检；--apply 时重建修复并输出日志（需 root）
+  mihomo-tui doctor              诊断系统代理注入状态（只读，不改配置）
+  mihomo-tui unsetshell          输出清除当前终端代理变量的 shell 代码
+                                用法: eval "$(mihomo-tui unsetshell)"
+  mihomo-tui version             显示版本信息
   mihomo-tui help                                显示帮助
 
-全局选项（放在子命令前）:
+选项:
   -d <目录>          指定配置目录
-  -standalone         启动嵌入式 IPC 服务（一体模式；仅 TUI）
+  -standalone         启动嵌入式服务端（一体模式；仅 TUI）
+
+start/stop/restart 选项（可组合，省略时默认 --kernel）：
+  --kernel            控制 mihomo 内核（默认）
+  --system            控制系统代理（shell 环境变量）
+  --tun               控制 TUN 模式
 
 subscription import 导入选项（必须且只能选择一种来源）:
   --url <URL>         导入远程订阅 URL
   --file <路径>       读取本地订阅文件并导入内容
   --stdin             从标准输入读取订阅内容
   --name <名称>       可选的订阅显示名称
-  --via-local-proxy   后续刷新远程 URL 时通过本地 mihomo HTTP 代理
+  --via-local-proxy   刷新远端 URL 时通过本地 mihomo HTTP 代理
 ```
+
+全局选项（`-d`、`-standalone`）需放在子命令之前。命令行输出会跟随界面语言偏好（未设置时跟随系统语言，可用 `MIHOMO_TUI_LANG` 覆盖）。
 
 示例：
 
@@ -126,8 +135,12 @@ sudo mihomo-tui tun_debug --apply | tee tun-debug.log
 ```bash
 # 查看 / 启停 mihomo 内核（需 IPC 守护进程已运行）
 mihomo-tui status
-sudo mihomo-tui start
+sudo mihomo-tui start                # 仅启动内核
+sudo mihomo-tui start --kernel --system --tun
+sudo mihomo-tui start --system       # 仅开启系统代理
+sudo mihomo-tui start --tun          # 仅开启 TUN 模式
 sudo mihomo-tui stop
+sudo mihomo-tui stop --tun
 sudo mihomo-tui restart
 
 # 查看服务状态
@@ -158,15 +171,17 @@ sudo mihomo-tui uninstall
 
 ```
 mihomo-tui/
-├── cmd/              # 命令行入口
-├── mihomotui/        # 核心逻辑
-│   ├── ui/           # TUI 界面（tview）
-│   ├── config.go     # 配置管理
-│   ├── daemon*.go    # IPC 服务与处理器
-│   └── ...
-├── scripts/          # 安装脚本
-├── .github/workflows/# CI/CD
-├── main.go           # 主入口
+├── cmd/                  # 命令行子命令、帮助、服务安装、CLI 多语言
+├── mihomotui/
+│   ├── core/             # 核心逻辑：配置、IPC、内核、系统代理、TUN、日志
+│   ├── i18n/             # 多语言词条（locales/en.yaml、zh-CN.yaml）
+│   └── ui/
+│       ├── kit/          # 主题、终端生命周期、文本显示、i18n 包装
+│       ├── widget/       # 通用组件（按钮、Tab、卡片、弹窗、滚动条、趋势图、Toast）
+│       └── view/         # 页面视图与导航
+├── scripts/              # 安装脚本
+├── .github/workflows/    # CI/CD
+├── main.go               # 程序入口与全局参数解析
 └── go.mod
 ```
 
@@ -188,9 +203,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o mihomo-tui-li
 
 本项目使用 GitHub Actions 自动构建和发布：
 
-1. 本地更新版本号（`mihomotui/version.go`）
-2. 提交代码并推送
-3. 打 tag 触发构建：`git tag v0.x.x && git push origin v0.x.x`
+1. 本地更新版本号（`mihomotui/core/version.go`）并补充 `CHANGELOG.md` 条目
+2. 提交代码并推送到 GitHub 远端（本仓库的 GitHub remote 名为 `github`）
+3. 打附注 tag 触发构建：
+   `git tag -a v0.x.x -m "v0.x.x" && git push github v0.x.x`
 4. GitHub Actions 自动构建多架构二进制并发布到 Release 页面
 
 ## 支持的架构

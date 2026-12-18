@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"mihomotui/mihomotui/i18n"
 )
 
 // Daemon IPC 服务端
@@ -163,8 +165,8 @@ func (d *Daemon) Run() error {
 	}
 
 	Infof("IPC 服务已启动: %s", sock)
-	fmt.Printf("[mihomo-tui server] IPC 服务已启动: %s\n", sock)
-	fmt.Println("[mihomo-tui server] 按 Ctrl+C 停止服务")
+	fmt.Println(i18n.Tf("cli.server.started", map[string]any{"Socket": sock}))
+	fmt.Println(i18n.T("cli.server.ctrl_c"))
 	return d.server.Serve(listener)
 }
 

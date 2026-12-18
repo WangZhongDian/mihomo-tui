@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"mihomotui/mihomotui/i18n"
 )
 
 // setupSystemProxyHome 把 HOME 指向临时目录并准备三个 shell 配置文件。
@@ -285,6 +287,7 @@ func TestSetSystemProxyEnvWritesBashProfile(t *testing.T) {
 // 而不是笼统地说"没生效"。
 func TestDiagnoseReportsMissingLoginEntryBlock(t *testing.T) {
 	useTestConfigDir(t)
+	useTestLanguage(t, "zh-CN")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	resetClientPreferencesForTest()
@@ -317,6 +320,7 @@ func TestDiagnoseReportsMissingLoginEntryBlock(t *testing.T) {
 // TestDiagnoseReportsPortNotListening 端口未监听时诊断要给出明确结论。
 func TestDiagnoseReportsPortNotListening(t *testing.T) {
 	useTestConfigDir(t)
+	useTestLanguage(t, "zh-CN")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	resetClientPreferencesForTest()
@@ -590,4 +594,12 @@ func TestSystemProxyPortsFallback(t *testing.T) {
 	if socksPort != DefaultSOCKS5Port {
 		t.Fatalf("socksPort = %d, want %d", socksPort, DefaultSOCKS5Port)
 	}
+}
+
+// useTestLanguage isolates tests from the process-wide localizer.
+func useTestLanguage(t *testing.T, language string) {
+	t.Helper()
+	previous := i18n.Language()
+	i18n.SetLanguage(language)
+	t.Cleanup(func() { i18n.SetLanguage(previous) })
 }
