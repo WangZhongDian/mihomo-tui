@@ -45,6 +45,7 @@ func writeSubscriptionCache(id string, content []byte) (string, string, error) {
 	if err := validateSubscriptionContent(content); err != nil {
 		return "", "", err
 	}
+	content = applyObfsServerAliases(content)
 	dir := subscriptionCacheDir()
 	if dir == "" {
 		return "", "", fmt.Errorf("创建订阅缓存目录失败")
