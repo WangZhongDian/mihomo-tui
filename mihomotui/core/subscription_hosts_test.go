@@ -1,9 +1,13 @@
 package core
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -101,5 +105,58 @@ func TestSubscriptionCacheLeavesUnsupportedHostsIntact(t *testing.T) {
 		if data, err := os.ReadFile(path); err != nil || string(data) != content {
 			t.Errorf("expected unmodified cache for %q, err=%v", content, err)
 		}
+	}
+}
+
+func TestSubscriptionCacheImportAndRefreshHandlers(t *testing.T) {
+	useTestConfigDir(t)
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `hosts:
+  entry.example.org: relay.example.org
+  relay.example.org: edge%d.example.org
+proxies:
+  - {name: demo, type: ss, plugin: obfs, server: entry.example.org}
+`, requests.Add(1))
+	}))
+	defer server.Close()
+
+	d := &Daemon{}
+	const path = "/api/v1/subscriptions"
+	body := fmt.Sprintf(`{"name":"demo","url":%q}`, server.URL)
+	check := func(w *httptest.ResponseRecorder, want string) SubscriptionMeta {
+		t.Helper()
+		if w.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+		}
+		subs := GlobalConfig().Subscriptions
+		if len(subs) != 1 {
+			t.Fatalf("subscriptions=%d, want 1", len(subs))
+		}
+		data, err := os.ReadFile(subs[0].CacheFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var provider struct {
+			Proxies []struct{ Server string }
+		}
+		if err := yaml.Unmarshal(data, &provider); err != nil {
+			t.Fatal(err)
+		}
+		if len(provider.Proxies) != 1 || provider.Proxies[0].Server != want {
+			t.Fatalf("expected server %s in cache:\n%s", want, data)
+		}
+		return subs[0]
+	}
+
+	w := httptest.NewRecorder()
+	d.handleSubscriptions(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
+	sub := check(w, "edge1.example.org")
+
+	w = httptest.NewRecorder()
+	d.handleSubscriptionDetail(w, httptest.NewRequest(http.MethodPut, path+"/"+sub.ID, nil))
+	updated := check(w, "edge2.example.org")
+	if updated.ID != sub.ID || updated.CacheFile != sub.CacheFile || updated.ContentSHA256 == sub.ContentSHA256 {
+		t.Error("refresh should update the digest without replacing the subscription")
 	}
 }
